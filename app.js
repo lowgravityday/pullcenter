@@ -86,7 +86,8 @@
     for (const [code, rawName, rc] of list) {
       const names = rawName.split(/\s+\/\s+/);
       for (let n of names) {
-        n = n.replace(/(\s+[A-Z]{2,4})+$/, "").trim(); // drop tags like "FS", "LL AL AVG"
+        const rcTag = /\(RC\)/.test(n);
+        n = n.replace(/\s*\(RC\)/, "").replace(/(\s+[A-Z]{2,4})+$/, "").trim(); // drop tags like "(RC)", "FS", "LL AL AVG"
         const k = keyOf(n);
         if (!k) continue;
         let p = players.get(k);
@@ -96,8 +97,8 @@
           players.set(k, p);
         }
         if (/[^\x00-\x7f]/.test(n) && !/[^\x00-\x7f]/.test(p.name)) p.name = n; // prefer accented spelling
-        if (rc) p.rc = true;
-        p.entries.push({ key, product, subset, code, rc: !!rc, combo: names.length > 1 });
+        if (rc || rcTag) p.rc = true;
+        p.entries.push({ key, product, subset, code, rc: !!(rc || rcTag), combo: names.length > 1 });
       }
     }
   }
