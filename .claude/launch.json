@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "pull-odds",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["-m", "http.server", "8642", "--bind", "127.0.0.1", "--directory", "/Users/luke/projects/pull-odds"],
+      "port": 8642
+    }
+  ]
+}
