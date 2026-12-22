@@ -168,3 +168,12 @@ table.odds { width: 100%; border-collapse: collapse; font-size: 14px; font-varia
   .logo { font-size: 22px; }
   .verdict { flex-direction: column; align-items: flex-start; gap: 4px; }
 }
+
+/* Real-odds additions */
+.r-auto { background: #6b3fa0; }
+.r-val.na { color: var(--gray); }
+.verdict.info { border-color: var(--ink); background: #f4f4f5; }
+.verdict.info .v-label { color: var(--red); }
+.stats.two { grid-template-columns: repeat(2, 1fr); }
+.source { color: var(--gray); margin-top: 12px; }
+.source a, .prose a { color: var(--red); }

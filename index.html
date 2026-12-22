@@ -31,20 +31,20 @@
     <section class="view" id="view-find">
       <div class="hero">
         <h1 class="headline">Find your chase card</h1>
-        <p class="dek">Search a player, set or parallel. We'll tell you the odds of pulling it, what it's worth and which box gives you the best shot.</p>
+        <p class="dek">Type a player and the card you're chasing. We'll show the odds of pulling it from 2025 Topps and Prizm releases and which box gives you the best shot.</p>
         <div class="search-wrap">
-          <input id="search" type="search" placeholder="Try “Ohtani SuperFractor” or “Griffin auto gold”" autocomplete="off" spellcheck="false">
+          <input id="search" type="search" placeholder="Try “Ohtani SuperFractor” or “Chrome rookie auto gold”" autocomplete="off" spellcheck="false">
         </div>
         <div class="chips" id="chips"></div>
       </div>
 
       <div class="split">
         <div class="panel results-panel">
-          <div class="panel-head"><h2 id="resultsTitle">Top Chase Cards</h2><span class="count" id="resultsCount"></span></div>
+          <div class="panel-head"><h2 id="resultsTitle">Toughest Pulls</h2><span class="count" id="resultsCount"></span></div>
           <ul class="results" id="results"></ul>
         </div>
         <div class="panel detail-panel" id="detail">
-          <div class="empty">Pick a card to see pull odds, market value and what to buy.</div>
+          <div class="empty">Pick a card to see pull odds and what to buy.</div>
         </div>
       </div>
     </section>
@@ -73,13 +73,16 @@
         <p><strong>Cost to pull</strong> is the box price divided by how many copies you'd expect per box. It's the average money you'd spend to hit the card once. When that's far above the card's market value, you're better off buying the single.</p>
         <p><strong>Best buy</strong> is the format with the lowest cost to pull. Jumbo and hobby boxes cost more but are usually far better per dollar than retail.</p>
         <h2>About the data</h2>
-        <p class="warn">Odds, box prices and market values in this version are <strong>sample estimates</strong> modeled on typical modern releases. They are not official odds or live sales. Always check the manufacturer's odds sheet, and use the “Recent sales” link to see actual sold prices.</p>
+        <p>Odds cover the <strong>2025 baseball season</strong>: Topps Series 1, Topps Chrome and Topps Chrome Update. They are the manufacturer's printed pack odds, transcribed from <a href="https://baseballcardpedia.com" target="_blank" rel="noopener noreferrer">BaseballCardPedia</a>'s insertion-ratio tables. Each card's page links to its source.</p>
+        <p><strong>Panini Prizm</strong> is included with print runs only. Panini hasn't published pack odds for 2025 Prizm Baseball.</p>
+        <p><strong>Player odds</strong> assume the player has one card on that checklist. Odds for a player who isn't on a checklist are zero. Check the set checklist first.</p>
+        <p class="warn">Box prices are MSRP where the source lists one. Market values aren't included yet. Use the “Recent sales” link for actual sold prices.</p>
         <p class="muted" id="dataUpdated"></p>
       </div>
     </section>
   </main>
 
-  <footer class="footer">PullCenter · Not affiliated with any card manufacturer or sports network · Sample data for illustration</footer>
+  <footer class="footer">PullCenter · Not affiliated with any card manufacturer or sports network · 2025 odds from manufacturer odds sheets</footer>
 
   <script src="data.js"></script>
   <script src="app.js"></script>
