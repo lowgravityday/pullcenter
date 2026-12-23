@@ -16,7 +16,7 @@ window.CARD_DATA = {
     { id: "football", name: "NFL", active: false },
     { id: "basketball", name: "NBA", active: false },
     { id: "hockey", name: "NHL", active: false },
-    { id: "soccer", name: "Soccer", active: false },
+    { id: "soccer", name: "MLS", active: false },
   ],
 
   products: [

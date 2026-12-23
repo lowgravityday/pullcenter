@@ -3,6 +3,13 @@
   const D = window.CARD_DATA;
   const CL = window.CHECKLISTS || {};
   const $ = (s) => document.querySelector(s);
+  D.products.forEach((p) => { p.sport = p.sport || "baseball"; p.year = p.year || D.season; p.season = p.season || String(D.season); });
+  const SPORT_WORD = { baseball: "Baseball", basketball: "Basketball", football: "Football", hockey: "Hockey", soccer: "Soccer" };
+  const LEAGUE = Object.fromEntries(D.sports.map((s) => [s.id, s.name]));
+  let sport = localStorage.getItem("pc-sport");
+  if (!LEAGUE[sport]) sport = "baseball";
+  const inSport = (c) => c.product.sport === sport;
+  const sportProducts = () => D.products.filter((p) => p.sport === sport);
 
   // ---------- formatting ----------
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -90,11 +97,12 @@
         n = n.replace(/\s*\(RC\)/, "").replace(/(\s+[A-Z]{2,4})+$/, "").trim(); // drop tags like "(RC)", "FS", "LL AL AVG"
         const k = keyOf(n);
         if (!k) continue;
-        let p = players.get(k);
+        const id = product.sport + ":" + k;   // same name in two sports = two players
+        let p = players.get(id);
         if (!p) {
           const words = k.split(" ");
-          p = { name: n, key: k, words, initials: words.map((w) => w[0]).join(""), rc: false, entries: [] };
-          players.set(k, p);
+          p = { id, sport: product.sport, name: n, key: k, words, initials: words.map((w) => w[0]).join(""), rc: false, entries: [] };
+          players.set(id, p);
         }
         if (/[^\x00-\x7f]/.test(n) && !/[^\x00-\x7f]/.test(p.name)) p.name = n; // prefer accented spelling
         if (rc || rcTag) p.rc = true;
@@ -134,6 +142,7 @@
   function matchPlayers(tokens) {
     const out = [];
     for (const p of playerList) {
+      if (p.sport !== sport) continue;
       let score = 0, used = 0;
       const rest = [];
       for (const t of tokens) {
@@ -163,7 +172,7 @@
     encodeURIComponent(`${c.product.name} ${player || ""} ${c.parallel.name} ${runLabel(c.parallel.run)}`.replace(/\s+/g, " ").trim());
   // Sealed boxes at Dave & Adam's Card World (big, long-running hobby shop with fair prices).
   const shopUrl = (product, fmt) => "https://www.dacardworld.com/search?Search=" +
-    encodeURIComponent(`${product.name}${/baseball/i.test(product.name) ? "" : " Baseball"} ${fmt.name}`).replace(/%20/g, "+");
+    encodeURIComponent(`${product.name}${new RegExp(SPORT_WORD[product.sport], "i").test(product.name) ? "" : " " + SPORT_WORD[product.sport]} ${fmt.name}`).replace(/%20/g, "+");
   const setsOf = (p) => [...new Set(p.entries.map((e) => e.product.short))].join(" · ");
   // Bold the typed prefix of each name word.
   const highlight = (name, tokens) => name.split(/(\s+|-)/).map((part) => {
@@ -173,11 +182,19 @@
   }).join("");
 
   // ---------- header / ticker / tabs ----------
-  $("#sportNav").innerHTML = D.sports.map((s) =>
-    `<button class="sport ${s.active ? "active" : ""}" ${s.active ? "" : "disabled title='Coming soon'"}>${esc(s.name)}${s.active ? "" : "<small>SOON</small>"}</button>`).join("");
-  const tickerHtml = cards.filter((c) => c.best && (c.parallel.run === 1 || /^(Rookie Auto|Autograph|Gold Refractor|Gold Rainbow Foil)$/.test(c.parallel.name))).map((c) =>
-    `<span class="tick"><b>${esc(c.product.short.toUpperCase())}</b> ${esc(c.parallel.name)} ${runLabel(c.parallel.run)} · any player <em>${oneIn(1 / c.best.any)} ${esc(fmtShort(c.best.fmt))} packs</em></span>`).join("");
-  $("#ticker").innerHTML = tickerHtml + tickerHtml;
+  function renderSportNav() {
+    $("#sportNav").innerHTML = D.sports.map((s) =>
+      `<button class="sport ${s.id === sport ? "active" : ""}" data-sport="${s.id}" aria-pressed="${s.id === sport}">${esc(s.name)}</button>`).join("");
+  }
+  $("#sportNav").addEventListener("click", (e) => {
+    const b = e.target.closest(".sport");
+    if (b && b.dataset.sport !== sport) setSport(b.dataset.sport);
+  });
+  function renderTicker() {
+    const html = cards.filter((c) => inSport(c) && c.best && (c.parallel.run === 1 || /^(Rookie Auto|Autograph|Gold Refractor|Gold Rainbow Foil|Gold Refractor Auto)$/.test(c.parallel.name))).map((c) =>
+      `<span class="tick"><b>${esc(c.product.short.toUpperCase())}</b> ${esc(c.parallel.name)} ${runLabel(c.parallel.run)} · any player <em>${oneIn(1 / c.best.any)} ${esc(fmtShort(c.best.fmt))} packs</em></span>`).join("");
+    $("#ticker").innerHTML = html + html;
+  }
   document.querySelectorAll(".subnav-tab").forEach((tab) => tab.addEventListener("click", () => {
     document.querySelectorAll(".subnav-tab").forEach((t) => t.classList.toggle("active", t === tab));
     document.querySelectorAll(".view").forEach((v) => v.classList.toggle("hidden", v.id !== "view-" + tab.dataset.view));
@@ -188,10 +205,14 @@
   const search = $("#search"), suggest = $("#suggest");
   let suggestions = [], activeIdx = -1;
 
-  // Quick picks: players with the most 2025 cards, plus two set searches.
-  const popular = [...playerList].sort((a, b) => b.entries.length - a.entries.length).slice(0, 5);
-  $("#chips").innerHTML = popular.map((p) => `<button class="chip" data-player="${esc(p.key)}">${esc(p.name)}</button>`).join("") +
-    ["Chrome SuperFractor", "Rookie auto gold"].map((q) => `<button class="chip ghost" data-q="${esc(q)}">${esc(q)}</button>`).join("");
+  // Quick picks: the sport's players with the most cards, plus two set searches.
+  const CHIP_QUERIES = { baseball: ["Chrome SuperFractor", "Rookie auto gold"], basketball: ["SuperFractor", "Rookie auto gold"],
+    football: ["SuperFractor", "Rookie auto gold"], soccer: ["SuperFractor", "Auto black"], hockey: ["Outburst Gold", "Clear Cut"] };
+  function renderChips() {
+    const popular = playerList.filter((p) => p.sport === sport).sort((a, b) => b.entries.length - a.entries.length).slice(0, 5);
+    $("#chips").innerHTML = popular.map((p) => `<button class="chip" data-player="${esc(p.id)}">${esc(p.name)}</button>`).join("") +
+      CHIP_QUERIES[sport].map((q) => `<button class="chip ghost" data-q="${esc(q)}">${esc(q)}</button>`).join("");
+  }
   $("#chips").addEventListener("click", (e) => {
     const b = e.target.closest(".chip");
     if (!b) return;
@@ -229,7 +250,7 @@
         <span class="sg-name">${highlight(s.p.name, tokens)}${s.p.rc ? ' <span class="rc">RC</span>' : ""}</span>
         <span class="sg-meta">${s.p.entries.length} card${s.p.entries.length === 1 ? "" : "s"} · ${esc(setsOf(s.p))}${s.rest.length ? ` · <b>${esc(s.rest.join(" "))}</b>` : ""}</span>
       </li>`).join("");
-    if (!suggestions.length && !cardOnly) html = `<li class="sg-none">No 2025 player matches “${esc(search.value.trim())}”. Check the spelling, or try a last name.</li>`;
+    if (!suggestions.length && !cardOnly) html = `<li class="sg-none">No ${esc(LEAGUE[sport])} player matches “${esc(search.value.trim())}”. Check the spelling, or try a last name.</li>`;
     if (!html) return closeSuggest();
     suggest.innerHTML = html;
     suggest.classList.remove("hidden");
@@ -280,8 +301,8 @@
     if (!state.player) $("#playerStats").classList.add("hidden");
     if (state.player) return renderPlayer(list);
     let shown;
-    if (state.filters.length) shown = cards.filter((c) => cardMatches(c, state.filters)).sort((a, b) => a.order - b.order);
-    else shown = byRarity.filter((c) => c.best).slice(0, 40);
+    if (state.filters.length) shown = cards.filter((c) => inSport(c) && cardMatches(c, state.filters)).sort((a, b) => a.order - b.order);
+    else shown = byRarity.filter((c) => inSport(c) && c.best).slice(0, 40);
     $("#resultsTitle").textContent = state.filters.length ? "Results" : "Toughest Pulls";
     $("#resultsCount").textContent = state.filters.length ? `${shown.length} card${shown.length === 1 ? "" : "s"}` : "";
     const note = state.guess ? `<li class="hint">Pick a player from the suggestions to see their actual cards. Below: odds for any one player.</li>` : "";
@@ -448,6 +469,10 @@
   const API = "https://statsapi.mlb.com/api/v1";
   const statsCache = new Map();   // player key -> Promise of {person, mlb, career, milb} or null
   let statsMode = "card";         // "card" = only the card years, "all" = every year
+  const seasonLabel = (p) => {
+    const ss = [...new Set(p.entries.map((e) => e.product.season))].sort();
+    return ss.length > 2 ? `${ss[0]}–${ss[ss.length - 1]}` : ss.join(" & ");
+  };
   const cardYears = (p) => [...new Set(p.entries.map((e) => e.product.year || D.season))].sort();
   const getJSON = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
 
@@ -466,8 +491,8 @@
   }
 
   function fetchStats(p) {
-    if (!statsCache.has(p.key)) {
-      statsCache.set(p.key, (async () => {
+    if (!statsCache.has(p.id)) {
+      statsCache.set(p.id, (async () => {
         const found = await findPerson(p);
         if (!found) return null;
         const [pd, mlb, milb] = await Promise.all([
@@ -483,9 +508,9 @@
           out.milb[g] = pick(milb, "yearByYear", g).filter((sp) => sp.team);   // drop the combined "Minors" lines
         }
         return out;
-      })().catch((err) => { statsCache.delete(p.key); throw err; }));
+      })().catch((err) => { statsCache.delete(p.id); throw err; }));
     }
-    return statsCache.get(p.key);
+    return statsCache.get(p.id);
   }
 
   const COLS = {
@@ -510,16 +535,16 @@
     box.classList.remove("hidden");
     box.innerHTML = `<div class="panel-head"><h2>${esc(p.name)} · Stats</h2></div><p class="muted small stat-msg">Loading stats…</p>`;
     let data;
-    try { data = await fetchStats(p); }
+    try { data = await (p.sport === "baseball" ? fetchStats(p) : fetchEspn(p)); }
     catch { if (state.player === p) box.innerHTML = `<div class="panel-head"><h2>${esc(p.name)} · Stats</h2></div><p class="muted small stat-msg">Couldn’t load stats right now. Check your connection and pick the player again.</p>`; return; }
     if (state.player !== p) return;   // they've moved on to someone else
-    renderStats(p, data);
+    (p.sport === "baseball" ? renderStats : renderEspn)(p, data);
   }
 
   function renderStats(p, data) {
     const box = $("#playerStats");
     const years = cardYears(p);
-    const yearLabel = years.length > 2 ? `${years[0]}–${years[years.length - 1]}` : years.join(" & ");
+    const yearLabel = seasonLabel(p);
     const head = `<div class="panel-head stats-head"><h2>${esc(p.name)} · Stats</h2>
       <div class="seg" role="group" aria-label="Which years">
         <button class="${statsMode === "card" ? "on" : ""}" data-mode="card">${esc(yearLabel)} <small>card ${years.length > 1 ? "years" : "year"}</small></button>
@@ -557,19 +582,117 @@
   function wireSeg(p, data) {
     $("#playerStats").querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
       statsMode = b.dataset.mode;
-      renderStats(p, data);
+      (p.sport === "baseball" ? renderStats : renderEspn)(p, data);
     }));
+  }
+
+  // ---------- NBA / NFL / NHL / MLS stats (ESPN's public API) ----------
+  const ESPN = "https://site.web.api.espn.com/apis";
+  const ESPN_LEAGUE = { basketball: "nba", football: "nfl", hockey: "nhl", soccer: "usa.1" };
+  const https = (u) => u.replace(/^http:/, "https:");
+  async function fetchEspn(p) {
+    const league = ESPN_LEAGUE[p.sport];
+    const found = await getJSON(`${ESPN}/search/v2?query=${encodeURIComponent(p.name)}&limit=10&type=player`);
+    const hits = (found.results || []).flatMap((r) => r.contents || []).filter((c) => c.sport === p.sport);
+    const exact = hits.filter((c) => keyOf(c.displayName || "") === p.key);
+    const pool = exact.length ? exact : hits;
+    const hit = pool.find((c) => c.defaultLeagueSlug === league) || pool[0];
+    const id = hit && (/a:(\d+)/.exec(hit.uid || "") || [])[1];
+    if (!id) return null;
+    const base = `${ESPN}/common/v3/sports/${p.sport}/${league}/athletes/${id}`;
+    const ath = (await getJSON(base)).athlete || {};
+    let tables = [];
+    if (p.sport === "soccer") {
+      // MLS: one request per season from the season log.
+      const log = await getJSON(`https://sports.core.api.espn.com/v2/sports/soccer/leagues/usa.1/athletes/${id}/statisticslog`).catch(() => ({ entries: [] }));
+      const seasons = await Promise.all((log.entries || []).map(async (en) => {
+        const tot = (en.statistics || []).find((x) => x.type === "total");
+        if (!tot) return null;
+        const st = await getJSON(https(tot.statistics.$ref)).catch(() => null);
+        if (!st) return null;
+        const v = {};
+        for (const c of st.splits?.categories || []) for (const x of c.stats) v[x.name] = x.value;
+        return { year: +(/seasons\/(\d{4})/.exec(en.season.$ref) || [])[1], v };
+      }));
+      const keeper = (ath.position?.abbreviation || "") === "G";
+      const cols = keeper ? [["GP", "appearances"], ["GS", "starts"], ["MIN", "minutes"], ["SV", "saves"], ["GA", "goalsConceded"], ["CS", "cleanSheet"]]
+        : [["GP", "appearances"], ["GS", "starts"], ["MIN", "minutes"], ["G", "totalGoals"], ["A", "goalAssists"], ["SH", "totalShots"], ["SOG", "shotsOnTarget"], ["YC", "yellowCards"]];
+      const rows = seasons.filter(Boolean).sort((a, b) => a.year - b.year).map((x) => ({ year: x.year, label: String(x.year), team: "MLS", stats: cols.map(([, k]) => x.v[k] == null ? "—" : Math.round(x.v[k]).toLocaleString("en-US")) }));
+      const total = rows.length ? cols.map(([, k]) => Math.round(seasons.filter(Boolean).reduce((t, x) => t + (x.v[k] || 0), 0)).toLocaleString("en-US")) : null;
+      tables = [{ title: "MLS regular season", labels: cols.map(([h]) => h), rows, total }];
+    } else {
+      const d = await getJSON(`${base}/stats`).catch(() => ({ categories: [] }));
+      const cats = d.categories || [];
+      const pickCats = p.sport === "basketball" ? cats.filter((c) => c.name === "averages") : p.sport === "hockey" ? cats.slice(0, 1) : cats;
+      const maxCols = 12;
+      tables = pickCats.map((c) => ({
+        title: (p.sport === "football" ? c.displayName : p.sport === "basketball" ? "NBA per game" : "NHL regular season"),
+        labels: c.labels.slice(0, maxCols),
+        rows: (c.statistics || []).map((r) => ({ year: r.season?.year, label: r.season?.displayName || String(r.season?.year), team: (r.teamSlug || "").split("-").map((w) => w[0]?.toUpperCase() + w.slice(1)).join(" "), stats: r.stats.slice(0, maxCols) })),
+        total: c.totals ? c.totals.slice(0, maxCols) : null,
+        // NFL: skip categories where every number is zero (a QB's defense line, say)
+        empty: (c.statistics || []).every((r) => r.stats.every((v) => /^[-0.,%: ]*$/.test(String(v)))),
+      })).filter((t) => !t.empty);
+    }
+    return { ath, tables };
+  }
+
+  function renderEspn(p, data) {
+    const box = $("#playerStats");
+    const years = cardYears(p);
+    const yearLabel = seasonLabel(p);
+    const head = `<div class="panel-head stats-head"><h2>${esc(p.name)} · Stats</h2>
+      <div class="seg" role="group" aria-label="Which seasons">
+        <button class="${statsMode === "card" ? "on" : ""}" data-mode="card">${esc(yearLabel)} <small>card ${years.length > 1 ? "seasons" : "season"}</small></button>
+        <button class="${statsMode === "all" ? "on" : ""}" data-mode="all">All years</button>
+      </div></div>`;
+    if (!data) {
+      box.innerHTML = head + `<p class="muted small stat-msg">No ${esc(LEAGUE[p.sport])} record found for ${esc(p.name)}.</p>`;
+      return wireSeg(p, data);
+    }
+    const a = data.ath;
+    const bio = [a.position?.displayName, a.team?.displayName, a.age ? `Age ${a.age}` : "", a.displayDraft ? `Drafted ${a.displayDraft}` : ""].filter(Boolean).map(esc).join(" · ");
+    const inYears = (r) => statsMode === "all" || years.includes(r.year);
+    let html = "", any = false;
+    for (const t of data.tables) {
+      const rows = t.rows.filter(inYears);
+      if (rows.length) any = true;
+      if (!rows.length && !(statsMode === "all" && t.total)) continue;
+      html += `<h3 class="section stat-title">${esc(t.title)}</h3>
+        <div class="table-wrap"><table class="odds stat-table"><thead><tr><th>Season</th><th>Team</th>${t.labels.map((l) => `<th>${esc(l)}</th>`).join("")}</tr></thead><tbody>
+        ${rows.map((r) => `<tr><td>${esc(r.label)}</td><td>${esc(r.team)}</td>${r.stats.map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}
+        ${statsMode === "all" && t.total ? `<tr class="total"><td>Career</td><td>${esc(LEAGUE[p.sport])}</td>${t.total.map((v) => `<td>${esc(v)}</td>`).join("")}${"<td></td>".repeat(Math.max(0, t.labels.length - t.total.length))}</tr>` : ""}
+        </tbody></table></div>`;
+    }
+    const hasAny = data.tables.some((t) => t.rows.length);
+    const none = statsMode === "card"
+      ? `No ${esc(LEAGUE[p.sport])} games in ${esc(yearLabel)}${hasAny ? ". Switch to All years to see the rest of the record." : "."}`
+      : `No ${esc(LEAGUE[p.sport])} games on record yet.`;
+    box.innerHTML = head + `<p class="bio">${bio}</p>` + (any || (statsMode === "all" && html) ? html : `<p class="muted small stat-msg">${none}</p>`) +
+      `<p class="source small">Stats: ESPN, regular season.</p>`;
+    wireSeg(p, data);
   }
 
   // ---------- rip a pack ----------
   const ripProduct = $("#ripProduct"), ripFormat = $("#ripFormat"), ripQty = $("#ripQty");
-  ripProduct.innerHTML = D.products.filter((p) => p.oddsPublished !== false).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
+  const ripProducts = () => sportProducts().filter((p) => p.oddsPublished !== false && !p.partialOdds);
+  function fillProducts() {
+    const list = ripProducts();
+    ripProduct.innerHTML = list.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
+    $("#view-rip .controls").classList.toggle("hidden", !list.length);
+  }
   function fillFormats() {
+    if (!products[ripProduct.value]) return;
     const p = products[ripProduct.value];
     ripFormat.innerHTML = p.formats.filter((f) => f.packs).map((f) => `<option value="${f.id}">${esc(f.name)} — ${f.packs} packs${f.price ? ", " + money(f.price) : ""}</option>`).join("");
   }
   function renderRip() {
     const p = products[ripProduct.value];
+    if (!p) {
+      $("#ripSummary").innerHTML = "";
+      $("#ripTables").innerHTML = `<p class="muted">No ${esc(LEAGUE[sport])} product has a full odds sheet yet, so there's nothing to simulate. ${esc(sportProducts().map((x) => x.note).filter(Boolean)[0] || "")}</p>`;
+      return;
+    }
     const f = p.formats.find((x) => x.id === ripFormat.value);
     const boxes = Math.max(1, Math.min(500, +ripQty.value || 1));
     const packs = boxes * f.packs;
@@ -598,9 +721,26 @@
   ripProduct.addEventListener("change", () => { fillFormats(); renderRip(); });
   ripFormat.addEventListener("change", renderRip);
   ripQty.addEventListener("input", renderRip);
-  fillFormats();
-  renderRip();
-
-  $("#dataUpdated").textContent = `Data last updated ${D.updated}. ${playerList.length.toLocaleString("en-US")} players and ${cards.length} card types across ${D.products.length} ${D.season} baseball products.`;
-  renderResults();
+  // ---------- switching sports ----------
+  const listNames = (a) => a.length > 1 ? a.slice(0, -1).join(", ") + " and " + a[a.length - 1] : a[0] || "";
+  function setSport(id, first) {
+    sport = id;
+    localStorage.setItem("pc-sport", id);
+    if (!first) {
+      state.player = null; state.filters = []; state.entry = null; state.cardId = null; state.guess = "";
+      search.value = "";
+      closeSuggest();
+      $("#detail").innerHTML = `<div class="empty">Pick a card to see pull odds and what to buy.</div>`;
+    }
+    const prods = sportProducts();
+    $("#dek").textContent = `Start typing a player. Pick them from the suggestions to see every card they have in ${listNames(prods.map((p) => p.name.replace(/^\d{4}(-\d{2})? /, "")))}, the odds of each parallel, and which box gives you the best shot.`;
+    search.placeholder = { baseball: "Player, set or parallel: “skenes”, “crow arm”, “chrome superfractor”", basketball: "Player or parallel: “flagg”, “wemby”, “gold refractor”",
+      football: "Player or parallel: “jeanty”, “cam ward”, “rookie auto”", soccer: "Player or parallel: “messi”, “denkey”, “superfractor”", hockey: "Player or parallel: “demidov”, “parekh”, “clear cut”" }[id];
+    renderSportNav(); renderTicker(); renderChips();
+    fillProducts(); fillFormats(); renderRip();
+    const all = cards.filter(inSport), people = playerList.filter((p) => p.sport === id);
+    $("#dataUpdated").textContent = `Data last updated ${D.updated}. ${LEAGUE[id]}: ${people.length.toLocaleString("en-US")} players and ${all.length} card types across ${prods.length} product${prods.length === 1 ? "" : "s"}.`;
+    renderResults();
+  }
+  setSport(sport, true);
 })();
