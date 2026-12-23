@@ -267,12 +267,14 @@
     search.value = p.name + " " + (rest.length ? rest.join(" ") + " " : "");
     closeSuggest();
     renderResults();
+    loadStats(p);
     search.focus();
   }
 
   // ---------- results list ----------
   function renderResults() {
     const list = $("#results");
+    if (!state.player) $("#playerStats").classList.add("hidden");
     if (state.player) return renderPlayer(list);
     let shown;
     if (state.filters.length) shown = cards.filter((c) => cardMatches(c, state.filters)).sort((a, b) => a.order - b.order);
@@ -433,6 +435,125 @@
       const y = window.scrollY;
       showCard(+b.dataset.pc, entryIdx);
       window.scrollTo(0, y);
+    }));
+  }
+
+  // ---------- player stats (MLB Stats API) ----------
+  // Real season stats for the player whose cards are shown: the years of
+  // their cards, or every year. Minor league numbers for prospects.
+  const API = "https://statsapi.mlb.com/api/v1";
+  const statsCache = new Map();   // player key -> Promise of {person, mlb, career, milb} or null
+  let statsMode = "card";         // "card" = only the card years, "all" = every year
+  const cardYears = (p) => [...new Set(p.entries.map((e) => e.product.year || D.season))].sort();
+  const getJSON = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+
+  // The MLB person for a checklist name: exact name first, then still active, then most recent debut.
+  async function findPerson(p) {
+    // Pro levels first (finds prospects); then any player, which finds retired legends.
+    const look = async (name, levels) => (await getJSON(`${API}/people/search?names=${encodeURIComponent(name)}${levels ? "&sportIds=1,11,12,13,14,16" : ""}`)).people || [];
+    let people = await look(p.name, true);
+    if (!people.length) people = await look(p.name, false);
+    const trimmed = p.name.replace(/\s+RC\w*$/, "");   // checklist tags like "RCup"
+    if (!people.length && trimmed !== p.name) people = await look(trimmed, false);
+    if (!people.length) return null;
+    const exact = people.filter((x) => keyOf(x.fullName) === p.key || keyOf(x.fullName) === keyOf(trimmed));
+    const pool = exact.length ? exact : people;
+    return pool.sort((a, b) => (b.active - a.active) || String(b.mlbDebutDate || "").localeCompare(String(a.mlbDebutDate || "")))[0];
+  }
+
+  function fetchStats(p) {
+    if (!statsCache.has(p.key)) {
+      statsCache.set(p.key, (async () => {
+        const found = await findPerson(p);
+        if (!found) return null;
+        const [pd, mlb, milb] = await Promise.all([
+          getJSON(`${API}/people/${found.id}?hydrate=currentTeam`),
+          getJSON(`${API}/people/${found.id}/stats?stats=yearByYear,career&group=hitting,pitching&sportId=1`),
+          getJSON(`${API}/people/${found.id}/stats?stats=yearByYear&group=hitting,pitching&leagueListId=milb_all`),
+        ]);
+        const pick = (d, type, group) => (d.stats || []).find((x) => x.type.displayName === type && x.group.displayName === group)?.splits || [];
+        const out = { person: pd.people[0], mlb: {}, career: {}, milb: {} };
+        for (const g of ["hitting", "pitching"]) {
+          out.mlb[g] = pick(mlb, "yearByYear", g);
+          out.career[g] = pick(mlb, "career", g)[0] || null;
+          out.milb[g] = pick(milb, "yearByYear", g).filter((sp) => sp.team);   // drop the combined "Minors" lines
+        }
+        return out;
+      })().catch((err) => { statsCache.delete(p.key); throw err; }));
+    }
+    return statsCache.get(p.key);
+  }
+
+  const COLS = {
+    hitting: [["G", "gamesPlayed"], ["PA", "plateAppearances"], ["H", "hits"], ["HR", "homeRuns"], ["RBI", "rbi"], ["SB", "stolenBases"],
+      ["AVG", "avg"], ["OBP", "obp"], ["SLG", "slg"], ["OPS", "ops"]],
+    pitching: [["G", "gamesPlayed"], ["GS", "gamesStarted"], ["W-L", (st) => `${st.wins ?? 0}-${st.losses ?? 0}`], ["SV", "saves"], ["IP", "inningsPitched"],
+      ["SO", "strikeOuts"], ["BB", "baseOnBalls"], ["ERA", "era"], ["WHIP", "whip"]],
+  };
+  const cell = (st, f) => esc((typeof f === "function" ? f(st) : st[f]) ?? "—");
+
+  function statTable(title, group, splits, { level = false, career = null } = {}) {
+    if (!splits.length && !career) return "";
+    const cols = COLS[group];
+    const rows = splits.map((sp) => `<tr><td>${esc(sp.season)}</td><td>${esc(sp.team.abbreviation || sp.team.name)}${level && sp.sport?.abbreviation ? ` <span class="lvl">${esc(sp.sport.abbreviation)}</span>` : ""}</td>${cols.map(([, f]) => `<td>${cell(sp.stat, f)}</td>`).join("")}</tr>`).join("");
+    const total = career ? `<tr class="total"><td>Career</td><td>MLB</td>${cols.map(([, f]) => `<td>${cell(career.stat, f)}</td>`).join("")}</tr>` : "";
+    return `<h3 class="section stat-title">${esc(title)}</h3>
+      <div class="table-wrap"><table class="odds stat-table"><thead><tr><th>Year</th><th>Team</th>${cols.map(([h]) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows}${total}</tbody></table></div>`;
+  }
+
+  async function loadStats(p) {
+    const box = $("#playerStats");
+    box.classList.remove("hidden");
+    box.innerHTML = `<div class="panel-head"><h2>${esc(p.name)} · Stats</h2></div><p class="muted small stat-msg">Loading stats…</p>`;
+    let data;
+    try { data = await fetchStats(p); }
+    catch { if (state.player === p) box.innerHTML = `<div class="panel-head"><h2>${esc(p.name)} · Stats</h2></div><p class="muted small stat-msg">Couldn’t load stats right now. Check your connection and pick the player again.</p>`; return; }
+    if (state.player !== p) return;   // they've moved on to someone else
+    renderStats(p, data);
+  }
+
+  function renderStats(p, data) {
+    const box = $("#playerStats");
+    const years = cardYears(p);
+    const yearLabel = years.length > 2 ? `${years[0]}–${years[years.length - 1]}` : years.join(" & ");
+    const head = `<div class="panel-head stats-head"><h2>${esc(p.name)} · Stats</h2>
+      <div class="seg" role="group" aria-label="Which years">
+        <button class="${statsMode === "card" ? "on" : ""}" data-mode="card">${esc(yearLabel)} <small>card ${years.length > 1 ? "years" : "year"}</small></button>
+        <button class="${statsMode === "all" ? "on" : ""}" data-mode="all">All years</button>
+      </div></div>`;
+    if (!data) {
+      box.innerHTML = head + `<p class="muted small stat-msg">No MLB or minor league record found for ${esc(p.name)}.</p>`;
+      wireSeg(p, data);
+      return;
+    }
+    const pr = data.person;
+    const pos = pr.primaryPosition?.abbreviation;
+    const bio = [pos === "TWP" ? "Two-way player" : pr.primaryPosition?.name, pr.currentTeam?.name, pr.currentAge ? `Age ${pr.currentAge}` : "",
+      pr.batSide && pr.pitchHand ? `B/T ${pr.batSide.code}/${pr.pitchHand.code}` : "", pr.mlbDebutDate ? `MLB debut ${pr.mlbDebutDate.slice(0, 4)}` : "Not yet in the majors"]
+      .filter(Boolean).map(esc).join(" · ");
+    // Pitchers lead with pitching; everyone else with hitting. Show a group only if it has numbers.
+    const groups = pos === "P" ? ["pitching", "hitting"] : ["hitting", "pitching"];
+    const inYears = (sp) => statsMode === "all" || years.includes(+sp.season);
+    let html = "";
+    for (const g of groups) {
+      const mlb = data.mlb[g].filter(inYears), milb = data.milb[g].filter(inYears);
+      if (g === "hitting" && pos === "P" && !mlb.length) continue;          // pitchers' rare at-bats
+      if (g === "pitching" && pos !== "P" && pos !== "TWP" && !mlb.length) continue;   // position players pitching mop-up
+      const label = g === "hitting" ? "Batting" : "Pitching";
+      html += statTable(`MLB ${label}`, g, mlb, { career: statsMode === "all" ? data.career[g] : null });
+      html += statTable(`Minor League ${label}`, g, milb, { level: true });
+    }
+    const none = statsMode === "card"
+      ? `No games in ${esc(yearLabel)}${data.mlb.hitting.length || data.mlb.pitching.length || data.milb.hitting.length || data.milb.pitching.length ? ". Switch to All years to see the rest of the record." : "."}`
+      : "No games on record yet.";
+    box.innerHTML = head + `<p class="bio">${bio}</p>` + (html || `<p class="muted small stat-msg">${none}</p>`) +
+      `<p class="source small">Stats: MLB Stats API (© MLB Advanced Media), regular season.</p>`;
+    wireSeg(p, data);
+  }
+  function wireSeg(p, data) {
+    $("#playerStats").querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
+      statsMode = b.dataset.mode;
+      renderStats(p, data);
     }));
   }
 
