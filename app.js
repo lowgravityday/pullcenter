@@ -161,6 +161,9 @@
   const badge = (c) => c.parallel.run ? runLabel(c.parallel.run) : c.subset.auto ? "AUTO" : "PAR";
   const soldUrl = (c, player) => "https://www.ebay.com/sch/i.html?LH_Sold=1&LH_Complete=1&_nkw=" +
     encodeURIComponent(`${c.product.name} ${player || ""} ${c.parallel.name} ${runLabel(c.parallel.run)}`.replace(/\s+/g, " ").trim());
+  // Sealed boxes at Dave & Adam's Card World (big, long-running hobby shop with fair prices).
+  const shopUrl = (product, fmt) => "https://www.dacardworld.com/search?Search=" +
+    encodeURIComponent(`${product.name}${/baseball/i.test(product.name) ? "" : " Baseball"} ${fmt.name}`).replace(/%20/g, "+");
   const setsOf = (p) => [...new Set(p.entries.map((e) => e.product.short))].join(" · ");
   // Bold the typed prefix of each name word.
   const highlight = (name, tokens) => name.split(/(\s+|-)/).map((part) => {
@@ -385,7 +388,7 @@
     const ranked = [...c.stats].sort((x, y) => (x === b ? -1 : y === b ? 1 : (x.costToPull ?? Infinity) - (y.costToPull ?? Infinity) || y.p - x.p));
     const rows = ranked.map((s) => `
       <tr class="${s === b ? "best" : ""}">
-        <td><strong>${esc(s.fmt.name)}</strong>${s === b ? '<span class="tag">BEST BUY</span>' : ""}<br><span class="muted">${s.fmt.packs ? s.fmt.packs + " packs" : "pack count n/a"} · ${s.fmt.price ? money(s.fmt.price) + " MSRP" : "price n/a"}</span></td>
+        <td><a class="shop" href="${shopUrl(c.product, s.fmt)}" target="_blank" rel="noopener noreferrer" title="Shop ${esc(c.product.name)} ${esc(s.fmt.name)} at Dave & Adam's"><strong>${esc(s.fmt.name)}</strong> <span class="shop-arrow">↗</span></a>${s === b ? '<span class="tag">BEST BUY</span>' : ""}<br><span class="muted">${s.fmt.packs ? s.fmt.packs + " packs" : "pack count n/a"} · ${s.fmt.price ? money(s.fmt.price) + " MSRP" : "price n/a"}</span></td>
         <td>${oneIn(1 / s.p)}</td>
         <td>${oneIn(1 / s.any)}</td>
         <td>${s.perBox != null ? pct(s.perBox) : "—"}</td>
@@ -409,6 +412,7 @@
         <thead><tr><th>Format</th><th>${label} / pack</th><th>Any player</th><th>Chance / box</th><th>Boxes for 50%</th><th>Cost to pull</th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>
+      <p class="muted small shop-note">Tap a box to shop it at <a href="https://www.dacardworld.com" target="_blank" rel="noopener noreferrer">Dave &amp; Adam's Card World</a>. Their prices may be above MSRP.</p>
       ${c.stats.some((s) => s.perBox != null) ? `
       <h3 class="section">If I open…</h3>
       <div class="calc">

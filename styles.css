@@ -221,3 +221,11 @@ table.odds { width: 100%; border-collapse: collapse; font-size: 14px; font-varia
 .stat-table tr.total td { font-weight: 800; border-top: 2px solid var(--ink); background: #f6f6f7; }
 .lvl { display: inline-block; font-size: 10px; font-weight: 800; color: #fff; background: var(--gray); border-radius: 3px; padding: 1px 4px; margin-left: 4px; vertical-align: 1px; }
 .stat-msg { margin: 12px 0 4px; }
+
+/* Shop links in What to buy */
+.odds a.shop { color: inherit; text-decoration: none; }
+.odds a.shop strong { border-bottom: 1px solid var(--red); }
+.odds a.shop:hover strong { color: var(--red); }
+.shop-arrow { color: var(--red); font-size: 11px; }
+.shop-note { margin: 6px 0 0; }
+.shop-note a { color: var(--red); }
