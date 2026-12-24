@@ -229,3 +229,12 @@ table.odds { width: 100%; border-collapse: collapse; font-size: 14px; font-varia
 .shop-arrow { color: var(--red); font-size: 11px; }
 .shop-note { margin: 6px 0 0; }
 .shop-note a { color: var(--red); }
+
+/* Past years */
+.years { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.yr { background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 700; cursor: pointer; color: var(--ink); }
+.yr.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.fact { border-left: 4px solid var(--red); background: #fff6f6; padding: 10px 14px; margin: 14px 0; }
+.fact-label { display: block; font-size: 11px; font-weight: 900; letter-spacing: .6px; color: var(--red); margin-bottom: 4px; }
+.fact p { margin: 0; font-size: 14px; line-height: 1.45; }
+.fact a { color: var(--red); white-space: nowrap; }

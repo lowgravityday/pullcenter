@@ -111,6 +111,9 @@
     }
   }
   const playerList = [...players.values()];
+  const prodOrder = new Map(D.products.map((p, i) => [p, i]));
+  playerList.forEach((p) => p.entries.sort((a, b) => b.product.year - a.product.year || prodOrder.get(a.product) - prodOrder.get(b.product)));
+  const FACTS = window.CARD_FACTS || {};
 
   // Optimal string alignment distance (Levenshtein + adjacent swaps), with early exit past `max`.
   function dist(a, b, max) {
@@ -167,6 +170,20 @@
     if (r) return "r-num";
     return c.subset.auto ? "r-auto" : "r-base";
   };
+  // "Did you know" for rare cards: a documented sale or story when we have one, else what the print run means.
+  function factBox(c, player) {
+    const run = c.parallel.run;
+    const f = player && FACTS[[c.product.id, keyOf(player), c.parallel.name.toLowerCase()].join("|")];
+    if (f) return `<div class="fact"><span class="fact-label">DID YOU KNOW</span><p>${esc(f.text)} <a href="${f.url}" target="_blank" rel="noopener noreferrer">${esc(f.label)} ↗</a></p></div>`;
+    if (!run || run > 10) return "";
+    const n = c.subset.checklist, who = player ? esc(player) + "'s" : "each player's";
+    const e = player && state.player ? state.player.entries[state.entry] : null;
+    const rookie = e && e.rc ? ` It's also a rookie card, the kind collectors chase most.` : "";
+    const text = run === 1
+      ? `Only one copy of ${who} ${esc(c.parallel.name)} exists. Across the whole ${n}-card set, just ${n} were made, one per card.${rookie}`
+      : `Only ${run} copies of ${who} ${esc(c.parallel.name)} exist, ${(run * n).toLocaleString("en-US")} across all ${n} cards in the set.${rookie}`;
+    return `<div class="fact"><span class="fact-label">DID YOU KNOW</span><p>${text}</p></div>`;
+  }
   const badge = (c) => c.parallel.run ? runLabel(c.parallel.run) : c.subset.auto ? "AUTO" : "PAR";
   const soldUrl = (c, player) => "https://www.ebay.com/sch/i.html?LH_Sold=1&LH_Complete=1&_nkw=" +
     encodeURIComponent(`${c.product.name} ${player || ""} ${c.parallel.name} ${runLabel(c.parallel.run)}`.replace(/\s+/g, " ").trim());
@@ -203,7 +220,7 @@
   }));
 
   // ---------- find a card: state ----------
-  const state = { player: null, filters: [], entry: null, cardId: null, guess: "" };
+  const state = { player: null, filters: [], entry: null, cardId: null, guess: "", year: null, yearFor: null };
   const search = $("#search"), suggest = $("#suggest");
   let suggestions = [], activeIdx = -1;
 
@@ -326,14 +343,19 @@
   // A player's actual checklist cards; each row opens that card with its parallels.
   function renderPlayer(list) {
     const p = state.player;
-    const entries = p.entries.filter((e) => !state.filters.length || subsetCards[e.key].some((c) => cardMatches(c, state.filters)));
+    if (state.yearFor !== p.id) { state.year = null; state.yearFor = p.id; }
+    const seasons = [...new Set(p.entries.map((e) => e.product.season))];
+    if (state.year && !seasons.includes(state.year)) state.year = null;
+    const entries = p.entries.filter((e) => (!state.year || e.product.season === state.year) && (!state.filters.length || subsetCards[e.key].some((c) => cardMatches(c, state.filters))));
+    const yearRow = seasons.length > 1 ? `<li class="years" role="group" aria-label="Card year"><button class="yr ${state.year ? "" : "on"}" data-year="">All years</button>${seasons.map((y) => `<button class="yr ${state.year === y ? "on" : ""}" data-year="${esc(y)}">${esc(y)}</button>`).join("")}</li>` : "";
     $("#resultsTitle").textContent = p.name;
     $("#resultsCount").textContent = state.filters.length ? `${entries.length} of ${p.entries.length} cards` : `${p.entries.length} card${p.entries.length === 1 ? "" : "s"}`;
     let lastProduct = "";
-    list.innerHTML = entries.length ? entries.map((e) => {
+    list.innerHTML = yearRow + (entries.length ? entries.map((e) => {
       const pars = subsetCards[e.key];
       const match = state.filters.length ? pars.filter((c) => cardMatches(c, state.filters)) : pars;
       const rarest = match.filter((c) => c.best).sort((a, b) => a.best.p - b.best.p)[0];
+      const scarcest = rarest ? null : match.filter((c) => c.parallel.run).sort((a, b) => a.parallel.run - b.parallel.run)[0];
       const head = e.product.name !== lastProduct ? `<li class="group">${esc(e.product.name)}</li>` : "";
       lastProduct = e.product.name;
       const idx = p.entries.indexOf(e);
@@ -341,15 +363,17 @@
         <span class="rarity ${e.subset.auto ? "r-auto" : "r-base"}">${e.subset.auto ? "AUTO" : "BASE"}</span>
         <span class="r-main"><span class="r-title">${e.code ? "#" + esc(e.code) + " " : ""}${esc(e.subset.name)}${e.rc ? ' <span class="rc">RC</span>' : ""}</span>
           <span class="r-sub">${state.filters.length ? esc(match.map((c) => c.parallel.name).slice(0, 3).join(", ")) + (match.length > 3 ? "…" : "") : pars.length + " parallels"}${e.combo ? " · multi-player card" : ""}</span></span>
-        <span class="r-side">${rarest ? `<span class="r-val">${oneIn(1 / rarest.best.p)}</span><span class="r-odds">${esc(rarest.parallel.name)}</span>` : `<span class="r-val na">—</span><span class="r-odds">odds not published</span>`}</span>
+        <span class="r-side">${rarest ? `<span class="r-val">${oneIn(1 / rarest.best.p)}</span><span class="r-odds">${esc(rarest.parallel.name)}</span>` : scarcest ? `<span class="r-val">${runLabel(scarcest.parallel.run)}</span><span class="r-odds">rarest: ${esc(scarcest.parallel.name)}</span>` : `<span class="r-val na">—</span><span class="r-odds">${e.product.historic ? "out of print" : "odds not published"}</span>`}</span>
       </button></li>`;
-    }).join("") : `<li class="none">${esc(p.name)} has no cards matching “${esc(state.filters.join(" "))}”. Remove the extra words to see all their cards.</li>`;
+    }).join("") : `<li class="none">${esc(p.name)} has no cards matching “${esc(state.filters.join(" "))}”${state.year ? " in " + esc(state.year) : ""}. Remove the extra words to see all their cards.</li>`);
     if (!entries.length) return;
     if (state.entry === null || !entries.includes(p.entries[state.entry])) openEntry(p.entries.indexOf(entries[0]));
     else openEntry(state.entry, true);
   }
 
   $("#results").addEventListener("click", (e) => {
+    const y = e.target.closest(".yr");
+    if (y) { state.year = y.dataset.year || null; state.entry = null; renderResults(); return; }
     const b = e.target.closest(".result");
     if (!b) return;
     if (b.dataset.entry != null) openEntry(+b.dataset.entry);
@@ -398,11 +422,11 @@
 
     if (!c.best) {
       $("#detail").innerHTML = hero + `
-        <div class="verdict maybe"><span class="v-label">NO ODDS</span><span class="v-text">${esc(c.product.note || "Pack odds for this card haven't been published.")}</span></div>
+        <div class="verdict maybe"><span class="v-label">${c.product.historic ? "OUT OF PRINT" : "NO ODDS"}</span><span class="v-text">${esc(c.product.note || "Pack odds for this card haven't been published.")}</span></div>
         <div class="stats two">
           <div class="stat"><span class="s-label">Print run</span><span class="s-val">${c.parallel.run ? runLabel(c.parallel.run) : "Unnumbered"}</span><span class="s-note">copies of ${player ? "this card" : "each card"}</span></div>
           <div class="stat"><span class="s-label">Copies made</span><span class="s-val">${c.parallel.run ? (c.parallel.run * c.subset.checklist).toLocaleString("en-US") : "—"}</span><span class="s-note">across all ${c.subset.checklist} cards</span></div>
-        </div>${picker}${ebay}${sourceLine}`;
+        </div>${factBox(c, player)}${picker}${ebay}${sourceLine}`;
       wirePicker(entryIdx);
       return;
     }
