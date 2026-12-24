@@ -4,7 +4,7 @@
   const CL = window.CHECKLISTS || {};
   const $ = (s) => document.querySelector(s);
   D.products.forEach((p) => { p.sport = p.sport || "baseball"; p.year = p.year || D.season; p.season = p.season || String(D.season); });
-  const SPORT_WORD = { baseball: "Baseball", basketball: "Basketball", football: "Football", hockey: "Hockey", soccer: "Soccer" };
+  const SPORT_WORD = { baseball: "Baseball", basketball: "Basketball", football: "Football", hockey: "Hockey", soccer: "Soccer", europe: "Soccer" };
   const LEAGUE = Object.fromEntries(D.sports.map((s) => [s.id, s.name]));
   let sport = localStorage.getItem("pc-sport");
   if (!LEAGUE[sport]) sport = "baseball";
@@ -226,7 +226,7 @@
 
   // Quick picks: the sport's players with the most cards, plus two set searches.
   const CHIP_QUERIES = { baseball: ["Chrome SuperFractor", "Rookie auto gold"], basketball: ["SuperFractor", "Rookie auto gold"],
-    football: ["SuperFractor", "Rookie auto gold"], soccer: ["SuperFractor", "Auto black"], hockey: ["Outburst Gold", "Clear Cut"] };
+    football: ["SuperFractor", "Rookie auto gold"], soccer: ["SuperFractor", "Auto black"], hockey: ["Outburst Gold", "Clear Cut"], europe: ["Superfractor", "Gold Refractor"] };
   function renderChips() {
     const popular = playerList.filter((p) => p.sport === sport).sort((a, b) => b.entries.length - a.entries.length).slice(0, 5);
     $("#chips").innerHTML = popular.map((p) => `<button class="chip" data-player="${esc(p.id)}">${esc(p.name)}</button>`).join("") +
@@ -618,38 +618,50 @@
 
   // ---------- NBA / NFL / NHL / MLS stats (ESPN's public API) ----------
   const ESPN = "https://site.web.api.espn.com/apis";
-  const ESPN_LEAGUE = { basketball: "nba", football: "nfl", hockey: "nhl", soccer: "usa.1" };
+  const ESPN_LEAGUE = { basketball: "nba", football: "nfl", hockey: "nhl", soccer: "usa.1", europe: null };
+  const ESPN_SPORT = (s) => (s === "europe" ? "soccer" : s);
+  const SOCCER_LEAGUES = { "usa.1": "MLS", "eng.1": "Premier League", "esp.1": "LaLiga", "ger.1": "Bundesliga", "ita.1": "Serie A", "fra.1": "Ligue 1", "por.1": "Primeira Liga", "ned.1": "Eredivisie", "sco.1": "Scottish Premiership", "ksa.1": "Saudi Pro League", "tur.1": "Süper Lig", "bel.1": "Belgian Pro League" };
   const https = (u) => u.replace(/^http:/, "https:");
   async function fetchEspn(p) {
-    const league = ESPN_LEAGUE[p.sport];
+    const sp = ESPN_SPORT(p.sport);
+    let league = ESPN_LEAGUE[p.sport];
     const found = await getJSON(`${ESPN}/search/v2?query=${encodeURIComponent(p.name)}&limit=10&type=player`);
-    const hits = (found.results || []).flatMap((r) => r.contents || []).filter((c) => c.sport === p.sport);
+    const hits = (found.results || []).flatMap((r) => r.contents || []).filter((c) => c.sport === sp);
     const exact = hits.filter((c) => keyOf(c.displayName || "") === p.key);
     const pool = exact.length ? exact : hits;
-    const hit = pool.find((c) => c.defaultLeagueSlug === league) || pool[0];
+    const hit = pool.find((c) => league && c.defaultLeagueSlug === league) || pool[0];
     const id = hit && (/a:(\d+)/.exec(hit.uid || "") || [])[1];
     if (!id) return null;
-    const base = `${ESPN}/common/v3/sports/${p.sport}/${league}/athletes/${id}`;
+    if (!league) league = hit.defaultLeagueSlug || "eng.1";
+    const base = `${ESPN}/common/v3/sports/${sp}/${league}/athletes/${id}`;
     const ath = (await getJSON(base)).athlete || {};
     let tables = [];
-    if (p.sport === "soccer") {
-      // MLS: one request per season from the season log.
-      const log = await getJSON(`https://sports.core.api.espn.com/v2/sports/soccer/leagues/usa.1/athletes/${id}/statisticslog`).catch(() => ({ entries: [] }));
-      const seasons = await Promise.all((log.entries || []).map(async (en) => {
-        const tot = (en.statistics || []).find((x) => x.type === "total");
-        if (!tot) return null;
-        const st = await getJSON(https(tot.statistics.$ref)).catch(() => null);
-        if (!st) return null;
-        const v = {};
-        for (const c of st.splits?.categories || []) for (const x of c.stats) v[x.name] = x.value;
-        return { year: +(/seasons\/(\d{4})/.exec(en.season.$ref) || [])[1], v };
-      }));
+    if (sp === "soccer") {
+      // Soccer: one request per season from each league's season log. MLS players: MLS only.
+      // European players: their current league plus the big five, so a move doesn't hide past seasons.
       const keeper = (ath.position?.abbreviation || "") === "G";
       const cols = keeper ? [["GP", "appearances"], ["GS", "starts"], ["MIN", "minutes"], ["SV", "saves"], ["GA", "goalsConceded"], ["CS", "cleanSheet"]]
         : [["GP", "appearances"], ["GS", "starts"], ["MIN", "minutes"], ["G", "totalGoals"], ["A", "goalAssists"], ["SH", "totalShots"], ["SOG", "shotsOnTarget"], ["YC", "yellowCards"]];
-      const rows = seasons.filter(Boolean).sort((a, b) => a.year - b.year).map((x) => ({ year: x.year, label: String(x.year), team: "MLS", stats: cols.map(([, k]) => x.v[k] == null ? "—" : Math.round(x.v[k]).toLocaleString("en-US")) }));
-      const total = rows.length ? cols.map(([, k]) => Math.round(seasons.filter(Boolean).reduce((t, x) => t + (x.v[k] || 0), 0)).toLocaleString("en-US")) : null;
-      tables = [{ title: "MLS regular season", labels: cols.map(([h]) => h), rows, total }];
+      const leagues = p.sport === "europe" ? [...new Set([league, "eng.1", "esp.1", "ita.1", "ger.1", "fra.1"])] : [league];
+      const perLeague = await Promise.all(leagues.map(async (lg) => {
+        const log = await getJSON(`https://sports.core.api.espn.com/v2/sports/soccer/leagues/${lg}/athletes/${id}/statisticslog`).catch(() => ({ entries: [] }));
+        const seasons = (await Promise.all((log.entries || []).map(async (en) => {
+          const tot = (en.statistics || []).find((x) => x.type === "total");
+          if (!tot) return null;
+          const st = await getJSON(https(tot.statistics.$ref)).catch(() => null);
+          if (!st) return null;
+          const v = {};
+          for (const c of st.splits?.categories || []) for (const x of c.stats) v[x.name] = x.value;
+          return { year: +(/seasons\/(\d{4})/.exec(en.season.$ref) || [])[1], v };
+        }))).filter((x) => x && x.v.appearances);
+        return { lg, seasons };
+      }));
+      tables = perLeague.filter((x) => x.seasons.length).map(({ lg, seasons }) => {
+        const lname = SOCCER_LEAGUES[lg] || lg, split = lg !== "usa.1";
+        const rows = seasons.sort((a, b) => a.year - b.year).map((x) => ({ year: x.year, label: split ? `${x.year}-${String((x.year + 1) % 100).padStart(2, "0")}` : String(x.year), team: lname, stats: cols.map(([, k]) => x.v[k] == null ? "—" : Math.round(x.v[k]).toLocaleString("en-US")) }));
+        const total = cols.map(([, k]) => Math.round(seasons.reduce((t, x) => t + (x.v[k] || 0), 0)).toLocaleString("en-US"));
+        return { title: split ? lname : "MLS regular season", careerLabel: lname, labels: cols.map(([h]) => h), rows, total, first: Math.min(...seasons.map((x) => x.year)) };
+      }).sort((a, b) => a.first - b.first);
     } else {
       const d = await getJSON(`${base}/stats`).catch(() => ({ categories: [] }));
       const cats = d.categories || [];
@@ -691,7 +703,7 @@
       html += `<h3 class="section stat-title">${esc(t.title)}</h3>
         <div class="table-wrap"><table class="odds stat-table"><thead><tr><th>Season</th><th>Team</th>${t.labels.map((l) => `<th>${esc(l)}</th>`).join("")}</tr></thead><tbody>
         ${rows.map((r) => `<tr><td>${esc(r.label)}</td><td>${esc(r.team)}</td>${r.stats.map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}
-        ${statsMode === "all" && t.total ? `<tr class="total"><td>Career</td><td>${esc(LEAGUE[p.sport])}</td>${t.total.map((v) => `<td>${esc(v)}</td>`).join("")}${"<td></td>".repeat(Math.max(0, t.labels.length - t.total.length))}</tr>` : ""}
+        ${statsMode === "all" && t.total ? `<tr class="total"><td>Career</td><td>${esc(t.careerLabel || LEAGUE[p.sport])}</td>${t.total.map((v) => `<td>${esc(v)}</td>`).join("")}${"<td></td>".repeat(Math.max(0, t.labels.length - t.total.length))}</tr>` : ""}
         </tbody></table></div>`;
     }
     const hasAny = data.tables.some((t) => t.rows.length);
@@ -763,9 +775,11 @@
       $("#detail").innerHTML = `<div class="empty">Pick a card to see pull odds and what to buy.</div>`;
     }
     const prods = sportProducts();
-    $("#dek").textContent = `Start typing a player. Pick them from the suggestions to see every card they have in ${listNames(prods.map((p) => p.name.replace(/^\d{4}(-\d{2})? /, "")))}, the odds of each parallel, and which box gives you the best shot.`;
+    const current = [...new Set(prods.filter((p) => !p.historic).map((p) => p.name.replace(/^\d{4}(-\d{2})? /, "")))];
+    const past = prods.some((p) => p.historic) ? ` (plus past years back to ${Math.min(...prods.filter((p) => p.historic).map((p) => p.season.slice(0, 4)))})` : "";
+    $("#dek").textContent = `Start typing a player. Pick them from the suggestions to see every card they have in ${listNames(current)}${past}, the odds of each parallel, and which box gives you the best shot.`;
     search.placeholder = { baseball: "Player, set or parallel: “skenes”, “crow arm”, “chrome superfractor”", basketball: "Player or parallel: “flagg”, “wemby”, “gold refractor”",
-      football: "Player or parallel: “jeanty”, “cam ward”, “rookie auto”", soccer: "Player or parallel: “messi”, “denkey”, “superfractor”", hockey: "Player or parallel: “demidov”, “parekh”, “clear cut”" }[id];
+      football: "Player or parallel: “jeanty”, “cam ward”, “rookie auto”", soccer: "Player or parallel: “messi”, “denkey”, “superfractor”", hockey: "Player or parallel: “demidov”, “parekh”, “clear cut”", europe: "Player or parallel: “yamal”, “salah”, “superfractor”" }[id];
     renderSportNav(); renderTicker(); renderChips();
     fillProducts(); fillFormats(); renderRip();
     const all = cards.filter(inSport), people = playerList.filter((p) => p.sport === id);
