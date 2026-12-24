@@ -12,6 +12,7 @@ FACTS = {
  "h-nfl-prizm-2020|jordan love|prizm black finite": {"text": "Pulled at the 2023 National Sports Collectors Convention in Chicago, the only copy (PSA 8, autograph graded 10) sold for about $28,000 at PWCC that August.", "label": "Sports Collectors Digest", "url": "https://sportscollectorsdigest.com/news/justin-jefferson-rookie-card-record-sale-jordan-love-cj-stroud-pwcc-marketplace"},
  "h-nba-prizm-2023|victor wembanyama|prizms black": {"text": "The only copy of Wembanyama's rookie Black Prizm, graded PSA 10, sold for $5.11 million in a private sale through Fanatics Collect, reported in May 2026.", "label": "ESPN", "url": "https://www.espn.com/nba/story/_/id/48881993/victor-wembanyama-card-sells-511-million-private-sale"},
 }
+BCP = json.load(open(D + "/bcp.json"))
 products, checklists = [], {}
 for f in sorted(glob.glob(D + "/ckd/*.json")):
     d = json.load(open(f)); m = d["_meta"]
@@ -67,12 +68,33 @@ for f in sorted(glob.glob(D + "/ckd/*.json")):
         if auto: sub["auto"] = True
         subsets.append(sub)
     if not subsets: print("no subsets", m["id"]); continue
+    B = BCP.get(m["id"])
+    odds_src = None
+    if B and B["base"]:
+        fmts = [f for f in B["formats"]]
+        def clean(pars, prefix):
+            out = []
+            for q in pars:
+                q = dict(q); nm = re.sub(r"^" + prefix + r"\s*", "", q["name"]).strip() if prefix else q["name"]
+                q["name"] = nm or ("Autograph" if prefix else "Base")
+                if re.match(r"^(short set|base set)$", q["name"], re.I): q["name"] = "Base"
+                if "odds" in q: q["odds"] = {k: v for k, v in q["odds"].items() if any(f["id"] == k for f in fmts)}
+                out.append(q)
+            return out
+        bsub = next(x for x in subsets if not x.get("auto"))
+        bsub["parallels"] = clean(B["base"], None); bsub["checklist"] = B["baseTotal"]
+        asub = next((x for x in subsets if x.get("auto")), None)
+        if asub and B["auto"]:
+            asub["parallels"] = clean(B["auto"], r"(Chrome )?Rookie Autographs?"); asub["checklist"] = B["autoTotal"]
+        used_f = {k for x in subsets for q in x["parallels"] for k in q.get("odds", {})}
+        fmts = [dict(id=f["id"], name=f["name"], packs=f["packs"], cardsPerPack=None, price=None) for f in fmts if f["id"] in used_f]
+        odds_src = {"label": "BaseballCardPedia: " + name + " insertion ratios", "url": B["url"]}
     fam = m["id"].rsplit("-", 1)[0]
     products.append({"id": "h-" + m["id"], "sport": m["sport"], "year": m["year"], "season": m["season"], "historic": True, "partialOdds": True,
         "name": name, "short": SHORT.get(fam, name), "release": m["season"],
         "note": "Out of print: pack odds weren't published for this set, so it shows print runs only.",
         "source": {"label": "Cardsmiths Breaks: " + name + " checklist", "url": m["url"]},
-        "formats": [], "subsets": subsets})
+        "formats": fmts if odds_src else [], "subsets": subsets, **({"oddsSource": odds_src} if odds_src else {})})
     print(f"{m['id']:18} {name:45} " + " | ".join(f"{s['name']}({s['checklist']},{len(s['parallels'])}p)" for s in subsets))
 products.sort(key=lambda p: (p["sport"], -p["year"]))
 out = "// PullCenter past years (2016–2024): checklists and parallel print runs for one flagship set per sport.\n"

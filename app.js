@@ -4,7 +4,7 @@
   const CL = window.CHECKLISTS || {};
   const $ = (s) => document.querySelector(s);
   D.products.forEach((p) => { p.sport = p.sport || "baseball"; p.year = p.year || D.season; p.season = p.season || String(D.season); });
-  const SPORT_WORD = { baseball: "Baseball", basketball: "Basketball", football: "Football", hockey: "Hockey", soccer: "Soccer", surfing: "Surf" };
+  const SPORT_WORD = { baseball: "Baseball", basketball: "Basketball", football: "Football", hockey: "Hockey", soccer: "Soccer" };
   const LEAGUE = Object.fromEntries(D.sports.map((s) => [s.id, s.name]));
   let sport = localStorage.getItem("pc-sport");
   if (!LEAGUE[sport]) sport = "baseball";
@@ -80,7 +80,7 @@
   const isCardWord = (t) => t.length >= 2 && vocabList.some((w) => w.startsWith(t));
   const cardMatches = (c, filters) => filters.every((t) => c.words.some((w) => w.startsWith(t)));
   const rarity = (c) => (c.best ? c.best.p : 1 + 1 / (c.parallel.run || 1e4));
-  const byRarity = [...cards].sort((a, b) => rarity(a) - rarity(b));
+  const byRarity = cards.filter((c) => !c.product.historic).sort((a, b) => rarity(a) - rarity(b));
 
   // ---------- player index from checklists ----------
   const products = Object.fromEntries(D.products.map((p) => [p.id, p]));
@@ -208,8 +208,8 @@
     if (b && b.dataset.sport !== sport) setSport(b.dataset.sport);
   });
   function renderTicker() {
-    let pick = cards.filter((c) => inSport(c) && c.best && (c.parallel.run === 1 || /^(Rookie Auto|Autograph|Gold Refractor|Gold Rainbow Foil|Gold Refractor Auto)$/.test(c.parallel.name)));
-    if (!pick.length) pick = cards.filter((c) => inSport(c) && c.best);
+    let pick = cards.filter((c) => inSport(c) && c.best && !c.product.historic && (c.parallel.run === 1 || /^(Rookie Auto|Autograph|Gold Refractor|Gold Rainbow Foil|Gold Refractor Auto)$/.test(c.parallel.name)));
+    if (!pick.length) pick = cards.filter((c) => inSport(c) && c.best && !c.product.historic);
     const html = pick.map((c) =>
       `<span class="tick"><b>${esc(c.product.short.toUpperCase())}</b> ${esc(c.parallel.name)} ${runLabel(c.parallel.run)} · any player <em>${oneIn(1 / c.best.any)} ${esc(fmtShort(c.best.fmt))} packs</em></span>`).join("");
     $("#ticker").innerHTML = html + html;
@@ -226,7 +226,7 @@
 
   // Quick picks: the sport's players with the most cards, plus two set searches.
   const CHIP_QUERIES = { baseball: ["Chrome SuperFractor", "Rookie auto gold"], basketball: ["SuperFractor", "Rookie auto gold"],
-    football: ["SuperFractor", "Rookie auto gold"], soccer: ["SuperFractor", "Auto black"], hockey: ["Outburst Gold", "Clear Cut"], surfing: ["Blue Parallel", "Gold Parallel"] };
+    football: ["SuperFractor", "Rookie auto gold"], soccer: ["SuperFractor", "Auto black"], hockey: ["Outburst Gold", "Clear Cut"] };
   function renderChips() {
     const popular = playerList.filter((p) => p.sport === sport).sort((a, b) => b.entries.length - a.entries.length).slice(0, 5);
     $("#chips").innerHTML = popular.map((p) => `<button class="chip" data-player="${esc(p.id)}">${esc(p.name)}</button>`).join("") +
@@ -417,7 +417,11 @@
           <span class="pc-name">${esc(pc.parallel.name)}</span>
           <span class="pc-odds">${pc.best ? oneIn(1 / pc.best.p) : "—"}</span>
         </button>`).join("")}</div>` : "";
-    const sourceLine = `<p class="source small">${c.best ? "Odds" : "Checklist"} source: <a href="${c.product.source.url}" target="_blank" rel="noopener noreferrer">${esc(c.product.source.label)}</a>${c.best ? (c.product.sport === "surfing" ? " (product page)" : c.product.partialOdds ? "" : " (manufacturer odds sheet)") : ""}</p>`;
+    const os = c.product.oddsSource;
+    const link = (x) => `<a href="${x.url}" target="_blank" rel="noopener noreferrer">${esc(x.label)}</a>`;
+    const sourceLine = os
+      ? `<p class="source small">Odds and print runs: ${link(os)}. Checklist: ${link(c.product.source)}.</p>`
+      : `<p class="source small">${c.best ? "Odds" : "Checklist"} source: ${link(c.product.source)}${c.best && !c.product.partialOdds ? " (manufacturer odds sheet)" : ""}</p>`;
     const ebay = `<div class="market"><a class="btn" href="${soldUrl(c, player)}" target="_blank" rel="noopener noreferrer">Recent sales on eBay ↗</a><span class="muted small">Market values coming soon.</span></div>`;
 
     if (!c.best) {
@@ -435,7 +439,7 @@
     const ranked = [...c.stats].sort((x, y) => (x === b ? -1 : y === b ? 1 : (x.costToPull ?? Infinity) - (y.costToPull ?? Infinity) || y.p - x.p));
     const rows = ranked.map((s) => `
       <tr class="${s === b ? "best" : ""}">
-        <td><a class="shop" href="${c.product.shop ? c.product.shop.url : shopUrl(c.product, s.fmt)}" target="_blank" rel="noopener noreferrer" title="Shop ${esc(c.product.name)} ${esc(s.fmt.name)} at ${esc(c.product.shop ? c.product.shop.label : "Dave & Adam's")}"><strong>${esc(s.fmt.name)}</strong> <span class="shop-arrow">↗</span></a>${s === b ? '<span class="tag">BEST BUY</span>' : ""}<br><span class="muted">${s.fmt.packs ? s.fmt.packs + " packs" : "pack count n/a"} · ${s.fmt.price ? money(s.fmt.price) + " MSRP" : "price n/a"}</span></td>
+        <td>${c.product.historic ? `<strong>${esc(s.fmt.name)}</strong>` : `<a class="shop" href="${shopUrl(c.product, s.fmt)}" target="_blank" rel="noopener noreferrer" title="Shop ${esc(c.product.name)} ${esc(s.fmt.name)} at Dave & Adam's"><strong>${esc(s.fmt.name)}</strong> <span class="shop-arrow">↗</span></a>`}${s === b ? `<span class="tag">${c.product.historic ? "BEST ODDS" : "BEST BUY"}</span>` : ""}<br><span class="muted">${s.fmt.packs ? s.fmt.packs + " packs" : "pack count n/a"} · ${s.fmt.price ? money(s.fmt.price) + " MSRP" : "price n/a"}</span></td>
         <td>${oneIn(1 / s.p)}</td>
         <td>${oneIn(1 / s.any)}</td>
         <td>${s.perBox != null ? pct(s.perBox) : "—"}</td>
@@ -452,14 +456,14 @@
         <div class="stat"><span class="s-label">Any player / pack</span><span class="s-val">${oneIn(1 / b.any)}</span><span class="s-note">as printed</span></div>
         <div class="stat"><span class="s-label">Cost to pull</span><span class="s-val">${b.costToPull != null ? money(b.costToPull) : "—"}</span><span class="s-note">avg spend at MSRP</span></div>
       </div>
-      <div class="verdict info"><span class="v-label">BEST BUY</span><span class="v-text"><strong>${esc(b.fmt.name)}</strong>: ${bestWhy}.${entry && entry.combo ? " This is a multi-player card." : ""}</span></div>
-      ${picker}
-      <h3 class="section">What to buy</h3>
+      <div class="verdict info"><span class="v-label">${c.product.historic ? "OUT OF PRINT" : "BEST BUY"}</span><span class="v-text">${c.product.historic ? `Best odds were in <strong>${esc(/Box$/.test(b.fmt.name) ? b.fmt.name + "es" : b.fmt.name + "s")}</strong>. This set is out of print, so sealed boxes only turn up on the secondary market.` : `<strong>${esc(b.fmt.name)}</strong>: ${bestWhy}.`}${entry && entry.combo ? " This is a multi-player card." : ""}</span></div>
+      ${factBox(c, player)}${picker}
+      <h3 class="section">${c.product.historic ? "Odds by box" : "What to buy"}</h3>
       <div class="table-wrap"><table class="odds">
         <thead><tr><th>Format</th><th>${label} / pack</th><th>Any player</th><th>Chance / box</th><th>Boxes for 50%</th><th>Cost to pull</th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>
-      <p class="muted small shop-note">${c.product.shop ? `Sold only on <a href="${c.product.shop.url}" target="_blank" rel="noopener noreferrer">${esc(c.product.shop.label)}</a>.` : `Tap a box to shop it at <a href="https://www.dacardworld.com" target="_blank" rel="noopener noreferrer">Dave &amp; Adam's Card World</a>. Their prices may be above MSRP.`}</p>
+      <p class="muted small shop-note">${c.product.historic ? "Out of print: no shop links. Singles still sell on eBay (button below)." : `Tap a box to shop it at <a href="https://www.dacardworld.com" target="_blank" rel="noopener noreferrer">Dave &amp; Adam's Card World</a>. Their prices may be above MSRP.`}</p>
       ${c.stats.some((s) => s.perBox != null) ? `
       <h3 class="section">If I open…</h3>
       <div class="calc">
@@ -550,7 +554,7 @@
   function statTable(title, group, splits, { level = false, career = null } = {}) {
     if (!splits.length && !career) return "";
     const cols = COLS[group];
-    const rows = splits.map((sp) => `<tr><td>${esc(sp.season)}</td><td>${esc(sp.team.abbreviation || sp.team.name)}${level && sp.sport?.abbreviation ? ` <span class="lvl">${esc(sp.sport.abbreviation)}</span>` : ""}</td>${cols.map(([, f]) => `<td>${cell(sp.stat, f)}</td>`).join("")}</tr>`).join("");
+    const rows = splits.map((sp) => `<tr><td>${esc(sp.season)}</td><td>${esc(sp.team ? sp.team.abbreviation || sp.team.name : sp.numTeams ? sp.numTeams + " teams" : "2+ teams")}${level && sp.sport?.abbreviation ? ` <span class="lvl">${esc(sp.sport.abbreviation)}</span>` : ""}</td>${cols.map(([, f]) => `<td>${cell(sp.stat, f)}</td>`).join("")}</tr>`).join("");
     const total = career ? `<tr class="total"><td>Career</td><td>MLB</td>${cols.map(([, f]) => `<td>${cell(career.stat, f)}</td>`).join("")}</tr>` : "";
     return `<h3 class="section stat-title">${esc(title)}</h3>
       <div class="table-wrap"><table class="odds stat-table"><thead><tr><th>Year</th><th>Team</th>${cols.map(([h]) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows}${total}</tbody></table></div>`;
@@ -559,10 +563,6 @@
   async function loadStats(p) {
     const box = $("#playerStats");
     box.classList.remove("hidden");
-    if (!ESPN_LEAGUE[p.sport] && p.sport !== "baseball") {
-      box.innerHTML = `<div class="panel-head"><h2>${esc(p.name)} · Stats</h2></div><p class="muted small stat-msg">Surfing results aren't available from a free stats source yet. See ${esc(p.name)}'s heat results on <a href="https://www.worldsurfleague.com/athletes" target="_blank" rel="noopener noreferrer">worldsurfleague.com</a>.</p>`;
-      return;
-    }
     box.innerHTML = `<div class="panel-head"><h2>${esc(p.name)} · Stats</h2></div><p class="muted small stat-msg">Loading stats…</p>`;
     let data;
     try { data = await (p.sport === "baseball" ? fetchStats(p) : fetchEspn(p)); }
@@ -765,7 +765,7 @@
     const prods = sportProducts();
     $("#dek").textContent = `Start typing a player. Pick them from the suggestions to see every card they have in ${listNames(prods.map((p) => p.name.replace(/^\d{4}(-\d{2})? /, "")))}, the odds of each parallel, and which box gives you the best shot.`;
     search.placeholder = { baseball: "Player, set or parallel: “skenes”, “crow arm”, “chrome superfractor”", basketball: "Player or parallel: “flagg”, “wemby”, “gold refractor”",
-      football: "Player or parallel: “jeanty”, “cam ward”, “rookie auto”", soccer: "Player or parallel: “messi”, “denkey”, “superfractor”", hockey: "Player or parallel: “demidov”, “parekh”, “clear cut”", surfing: "Surfer or parallel: “brooks”, “fioravanti”, “blue”" }[id];
+      football: "Player or parallel: “jeanty”, “cam ward”, “rookie auto”", soccer: "Player or parallel: “messi”, “denkey”, “superfractor”", hockey: "Player or parallel: “demidov”, “parekh”, “clear cut”" }[id];
     renderSportNav(); renderTicker(); renderChips();
     fillProducts(); fillFormats(); renderRip();
     const all = cards.filter(inSport), people = playerList.filter((p) => p.sport === id);

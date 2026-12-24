@@ -1,15 +1,11 @@
-// PullCenter data for NBA, NFL, MLS, NHL and WSL releases. Same shape as data.js.
+// PullCenter data for NBA, NFL, MLS and NHL releases. Same shape as data.js.
 // Odds: Topps' official odds sheets (topps.com/pages/odds) for the Topps products, transcribed
 // by hand. Upper Deck hasn't published an odds sheet for Series 1; see that product's note.
 // Print runs and box configurations: Checklist Insider set guides. Prices are Topps' listed prices.
-// WSL: Upper Deck's e-Pack product page (odds, release 8 surfer names).
 // Checklists: Topps' official checklist PDFs (topps.com/pages/checklists); Young Guns from Upper Deck's set list.
 (() => {
   const D = window.CARD_DATA;
   D.sports.forEach((s) => (s.active = true));
-  D.sports.push({ id: "surfing", name: "WSL", active: true });
-  D.products.push({"id": "wsl-26", "sport": "surfing", "year": 2026, "season": "2026", "partialOdds": true, "name": "2026 Upper Deck WSL Surf Dated Moments", "short": "WSL Moments", "release": "Apr–Sep 2026", "shop": {"label": "Upper Deck e-Pack", "url": "https://www.upperdeckepack.com/store/Product/2026-WSL-Surf-Dated-Moments"}, "note": "Sold only on Upper Deck e-Pack, one card per pack, in 12 releases (one per Championship Tour event). Upper Deck has published surfer names only for release 8, the Fiji Pro, so that's the release shown here. Gold parallel odds and print runs aren't published.", "source": {"label": "Upper Deck: WSL Surf Dated Moments", "url": "https://upperdeck.com/?p=35761"}, "formats": [{"id": "epack", "name": "e-Pack", "packs": 1, "cardsPerPack": 1, "price": null}], "subsets": [{"id": "fiji", "name": "Release 8: Fiji Pro", "checklist": 4, "parallels": [{"name": "Base", "odds": {"epack": 1}}, {"name": "Blue Parallel", "odds": {"epack": 10}}, {"name": "Gold Parallel"}]}]});
-  Object.assign(window.CHECKLISTS, {"wsl-26/fiji": [["", "Isabella Nichols", 0], ["", "Cole Houshmand", 0], ["", "Leonardo Fioravanti", 0], ["", "Erin Brooks", 0]]});
   D.products.push(...[
  {
   "id": "nba-chrome-26",
