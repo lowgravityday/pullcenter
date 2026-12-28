@@ -124,7 +124,6 @@
           players.set(id, p);
         }
         if (/[^\x00-\x7f]/.test(n) && !/[^\x00-\x7f]/.test(p.name)) p.name = n; // prefer accented spelling
-        if (rc || rcTag) p.rc = true;
         p.entries.push({ key, product, subset, code, rc: !!(rc || rcTag), combo: names.length > 1 });
       }
     }
@@ -132,6 +131,14 @@
   const playerList = [...players.values()];
   const prodOrder = new Map(D.products.map((p, i) => [p, i]));
   playerList.forEach((p) => p.entries.sort((a, b) => b.product.year - a.product.year || prodOrder.get(a.product) - prodOrder.get(b.product)));
+  // RC tag on a player = a rookie right now: rookie cards in their newest season, in a set still on sale.
+  // Older rookies keep their rookie year for the suggestion line ("RC 2017").
+  playerList.forEach((p) => {
+    const newest = p.entries[0] && p.entries[0].product.year;
+    p.rc = p.entries.some((e) => e.rc && !e.product.historic && e.product.year === newest);
+    const rcYears = p.entries.filter((e) => e.rc).map((e) => e.product.season);
+    p.rcYear = rcYears.length ? rcYears.sort()[0] : null;
+  });
   const FACTS = window.CARD_FACTS || {};
 
   // Optimal string alignment distance (Levenshtein + adjacent swaps), with early exit past `max`.
@@ -302,7 +309,7 @@
     let html = suggestions.map((s, i) => `
       <li role="option" class="sg ${i === activeIdx ? "active" : ""}" data-i="${i}">
         <span class="sg-name">${highlight(s.p.name, tokens)}${s.p.rc ? ' <span class="rc">RC</span>' : ""}</span>
-        <span class="sg-meta">${s.p.entries.length} card${s.p.entries.length === 1 ? "" : "s"} · ${esc(setsOf(s.p))}${s.rest.length ? ` · <b>${esc(s.rest.join(" "))}</b>` : ""}</span>
+        <span class="sg-meta">${s.p.entries.length} card${s.p.entries.length === 1 ? "" : "s"}${!s.p.rc && s.p.rcYear ? ` · rookie ${esc(s.p.rcYear)}` : ""} · ${esc(setsOf(s.p))}${s.rest.length ? ` · <b>${esc(s.rest.join(" "))}</b>` : ""}</span>
       </li>`).join("");
     if (!suggestions.length && !cardOnly) html = `<li class="sg-none">No ${esc(LEAGUE[sport])} player matches “${esc(search.value.trim())}”. Check the spelling, or try a last name.</li>`;
     if (!html) return closeSuggest();
