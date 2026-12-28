@@ -68,17 +68,36 @@
         const card = { id: cards.length, order: pi * 1000 + ri, key, product, subset, parallel };
         card.stats = product.formats.map((f) => formatStats(card, f)).filter(Boolean);
         card.best = pickBest(card.stats);
-        card.words = norm([product.name, product.short, subset.name, parallel.name, runLabel(parallel.run),
-          subset.auto ? "auto autograph autos" : "", parallel.run ? "numbered" : "", product.id.startsWith("ts1") ? "s1 series flagship" : ""]
-          .join(" ")).split(/[\s·]+/).filter(Boolean);
+        const yrs = String(product.season || product.year).match(/\d{2,4}/g) || [];
+        const y0 = +yrs[0], seasonYears = yrs.length > 1 ? [y0, y0 + 1] : [y0];
+        const split = (t) => norm(t).replace(/[-–]/g, " ").split(/[\s·()]+/).map((w) => w.replace(/[^a-z0-9/]/g, "")).filter(Boolean);
+        card.setWords = [...new Set(split([product.name, product.short, subset.name, seasonYears.join(" "), String(product.year),
+          subset.auto ? "auto autograph autos signed" : "", subset.variation ? "variation variations var" : "", product.id.startsWith("ts1") ? "s1 series flagship" : ""].join(" ")))];
+        card.parWords = [...new Set(split([parallel.name, runLabel(parallel.run), parallel.run ? "numbered" : "", parallel.name === "Base" ? "" : "parallel parallels"].join(" ")))];
+        card.words = [...card.setWords, ...card.parWords];
         cards.push(card);
         subsetCards[key].push(card);
       });
     });
   });
   const vocabList = [...new Set(cards.flatMap((c) => c.words))];
-  const isCardWord = (t) => t.length >= 2 && vocabList.some((w) => w.startsWith(t));
-  const cardMatches = (c, filters) => filters.every((t) => c.words.some((w) => w.startsWith(t)));
+  // Loose matching for set and parallel words: prefixes, typos, "stadum" for "stadium". Numbers must match exactly or by prefix.
+  const scoreCache = new Map();
+  function wordScore(t, w) {
+    const k = t + "|" + w;
+    let v = scoreCache.get(k);
+    if (v === undefined) {
+      v = /\d/.test(t) || /\d/.test(w) ? (w === t ? 10 : w.startsWith(t) && t.length >= 2 ? 8 : 0) : tokenScore(t, w);
+      if (scoreCache.size > 200000) scoreCache.clear();
+      scoreCache.set(k, v);
+    }
+    return v;
+  }
+  const bestIn = (t, words) => { let b = 0; for (const w of words) { const v = wordScore(t, w); if (v > b) b = v; if (b === 10) break; } return b; };
+  const vocabScore = (t) => (t.length < 2 ? 0 : bestIn(t, vocabList));
+  const isCardWord = (t) => vocabScore(t) >= 5;
+  const STOP = new Set(["card", "cards", "the", "and", "of", "rc", "rookie", "rookies", "set"]);
+  const cardMatches = (c, filters) => filters.every((t) => STOP.has(t) || bestIn(t, c.words) >= 5);
   const rarity = (c) => (c.best ? c.best.p : 1 + 1 / (c.parallel.run || 1e4));
   const byRarity = cards.filter((c) => !c.product.historic).sort((a, b) => rarity(a) - rarity(b));
 
@@ -150,15 +169,31 @@
       const rest = [];
       for (const t of tokens) {
         let best = 0;
-        for (const w of p.words) best = Math.max(best, tokenScore(t, w));
+        if (!/^\d+$/.test(t)) for (const w of p.words) best = Math.max(best, tokenScore(t, w));
         if (tokens.length === 1 && t.length >= 2 && t.length <= 4 && t === p.initials) best = Math.max(best, 7);
-        if (best) { score += best; used++; } else rest.push(t);
+        const asCard = tokens.length > 1 ? vocabScore(t) : 0;
+        if (best && (best >= 8 || best >= asCard) && !(asCard === 10 && best < 10)) { score += best; used++; } else rest.push(t);
       }
-      if (!used || rest.some((t) => !isCardWord(t))) continue;
-      score += Math.min(p.entries.length, 10) * 0.05;
+      if (!used) continue;
+      score += Math.min(p.entries.length, 10) * 0.05 - rest.filter((t) => !isCardWord(t)).length * 0.5;
       out.push({ p, score, rest });
     }
+    out.sort((a, b) => b.score - a.score);
+    // Players who actually have a card in the named set move up.
+    for (const m of out.slice(0, 40)) if (m.rest.length) m.score += 3 * bestEntryMatch(m.p, m.rest).hits;
     return out.sort((a, b) => b.score - a.score);
+  }
+  // How many of the extra words a player's best card answers (set words on the card, parallel words on any parallel).
+  function entryHits(e, toks) {
+    const pars = subsetCards[e.key];
+    let hits = 0;
+    for (const t of toks) if (!STOP.has(t) && (bestIn(t, pars[0].setWords) >= 5 || pars.some((c) => bestIn(t, c.parWords) >= 5))) hits++;
+    return hits;
+  }
+  function bestEntryMatch(p, toks) {
+    let hits = 0;
+    for (const e of p.entries) hits = Math.max(hits, entryHits(e, toks));
+    return { hits };
   }
 
   // ---------- small render helpers ----------
@@ -246,7 +281,7 @@
     // Keep a chosen player while the text still starts with their name (e.g. they add "gold").
     if (state.player && !norm(q).startsWith(norm(state.player.name))) state.player = null;
     if (state.player) {
-      state.filters = tokenize(q.slice(state.player.name.length)).filter(isCardWord);
+      state.filters = tokenize(q.slice(state.player.name.length));
       closeSuggest();
       renderResults();
       return;
@@ -304,7 +339,7 @@
 
   function selectPlayer(p, rest) {
     state.player = p;
-    state.filters = rest.filter(isCardWord);
+    state.filters = rest;
     state.entry = null;
     state.cardId = null;
     search.value = p.name + " " + (rest.length ? rest.join(" ") + " " : "");
@@ -346,7 +381,9 @@
     if (state.yearFor !== p.id) { state.year = null; state.yearFor = p.id; }
     const seasons = [...new Set(p.entries.map((e) => e.product.season))];
     if (state.year && !seasons.includes(state.year)) state.year = null;
-    const entries = p.entries.filter((e) => (!state.year || e.product.season === state.year) && (!state.filters.length || subsetCards[e.key].some((c) => cardMatches(c, state.filters))));
+    const inYear = p.entries.filter((e) => !state.year || e.product.season === state.year);
+    if (state.filters.length) return renderPlayerSearch(list, p, inYear, seasons);
+    const entries = inYear;
     const yearRow = seasons.length > 1 ? `<li class="years" role="group" aria-label="Card year"><button class="yr ${state.year ? "" : "on"}" data-year="">All years</button>${seasons.map((y) => `<button class="yr ${state.year === y ? "on" : ""}" data-year="${esc(y)}">${esc(y)}</button>`).join("")}</li>` : "";
     $("#resultsTitle").textContent = p.name;
     $("#resultsCount").textContent = state.filters.length ? `${entries.length} of ${p.entries.length} cards` : `${p.entries.length} card${p.entries.length === 1 ? "" : "s"}`;
@@ -371,12 +408,73 @@
     else openEntry(state.entry, true);
   }
 
+  // Player + set words ("doncic 2025 stadium club gold"): the closest-matching cards, every parallel and variation listed.
+  function planSearch(p, entries, toks) {
+    toks = toks.filter((t) => !STOP.has(t));
+    let best = 0;
+    const scored = entries.map((e) => {
+      const pars = subsetCards[e.key];
+      const setT = toks.filter((t) => bestIn(t, pars[0].setWords) >= 5);
+      const parT = toks.filter((t) => !setT.includes(t) && pars.some((c) => bestIn(t, c.parWords) >= 5));
+      const fit = setT.reduce((a, t) => a + bestIn(t, pars[0].setWords), 0) + parT.length * 6;
+      const hits = setT.length + parT.length;
+      if (hits > best) best = hits;
+      return { e, pars, setT, parT, hits, fit };
+    });
+    const top = best ? scored.filter((x) => x.hits === best) : [];
+    const maxFit = Math.max(0, ...top.map((x) => x.fit));
+    const kept = top.filter((x) => x.fit >= maxFit - 4);
+    for (const x of kept) {
+      let rows = x.parT.length ? x.pars.filter((c) => x.parT.every((t) => bestIn(t, c.parWords) >= 5)) : x.pars;
+      if (!rows.length) rows = x.pars.filter((c) => x.parT.some((t) => bestIn(t, c.parWords) >= 5));
+      x.rows = rows;
+    }
+    const used = new Set(kept.flatMap((x) => [...x.setT, ...x.parT]));
+    return { kept, missing: toks.filter((t) => !used.has(t)) };
+  }
+  function renderPlayerSearch(list, p, entries, seasons) {
+    const { kept, missing } = planSearch(p, entries, state.filters);
+    const yearRow = seasons.length > 1 ? `<li class="years" role="group" aria-label="Card year"><button class="yr ${state.year ? "" : "on"}" data-year="">All years</button>${seasons.map((y) => `<button class="yr ${state.year === y ? "on" : ""}" data-year="${esc(y)}">${esc(y)}</button>`).join("")}</li>` : "";
+    const nRows = kept.reduce((a, x) => a + x.rows.length, 0);
+    $("#resultsTitle").textContent = p.name;
+    $("#resultsCount").textContent = `${kept.length} card${kept.length === 1 ? "" : "s"} · ${nRows} parallel${nRows === 1 ? "" : "s"} and variations`;
+    if (!kept.length) {
+      list.innerHTML = yearRow + `<li class="none">No ${esc(p.name)} card matches “${esc(state.filters.join(" "))}”${state.year ? " in " + esc(state.year) : ""}. PullCenter has ${esc(setsOf(p))}. Remove the extra words to see all their cards.</li>`;
+      return;
+    }
+    const note = missing.length ? `<li class="hint">No ${esc(p.name)} card matches “${esc(missing.join(" "))}”. Showing the closest matches.</li>` : "";
+    let lastProduct = "", html = "", shown = 0, first = null;
+    for (const x of kept) {
+      const e = x.e, idx = p.entries.indexOf(e);
+      if (e.product.name !== lastProduct) html += `<li class="group">${esc(e.product.name)}</li>`;
+      lastProduct = e.product.name;
+      html += `<li class="subgroup">${e.code ? "#" + esc(e.code) + " " : ""}${esc(e.subset.name)}${e.rc ? ' <span class="rc">RC</span>' : ""}${e.subset.variation ? ' <span class="var-tag">VARIATION</span>' : ""}${e.combo ? " · multi-player card" : ""}</li>`;
+      for (const c of x.rows) {
+        if (shown++ >= 250) break;
+        if (!first) first = { c, idx };
+        html += `<li><button class="result par-row" data-entry="${idx}" data-card="${c.id}">
+          <span class="rarity ${rarityClass(c)}">${badge(c)}</span>
+          <span class="r-main"><span class="r-title">${esc(c.parallel.name)}${c.parallel.run ? ` <span class="run">${runLabel(c.parallel.run)}</span>` : ""}</span>
+            <span class="r-sub">${e.code ? "#" + esc(e.code) + " · " : ""}${esc(e.subset.name)}</span></span>
+          <span class="r-side">${c.best ? `<span class="r-val">${oneIn(1 / c.best.p)}</span><span class="r-odds">this card · ${esc(fmtShort(c.best.fmt))}</span>`
+            : c.parallel.run ? `<span class="r-val">${runLabel(c.parallel.run)}</span><span class="r-odds">${c.parallel.run === 1 ? "one of one" : c.parallel.run + " made"}</span>`
+            : `<span class="r-val na">—</span><span class="r-odds">${e.product.historic ? "out of print" : "odds not published"}</span>`}</span>
+        </button></li>`;
+      }
+    }
+    list.innerHTML = yearRow + note + html;
+    const cur = state.cardId != null && kept.find((x) => p.entries.indexOf(x.e) === state.entry && x.rows.some((c) => c.id === state.cardId));
+    if (cur) showCard(state.cardId, state.entry);
+    else if (first) showCard(first.c.id, first.idx);
+  }
+
   $("#results").addEventListener("click", (e) => {
     const y = e.target.closest(".yr");
     if (y) { state.year = y.dataset.year || null; state.entry = null; renderResults(); return; }
     const b = e.target.closest(".result");
     if (!b) return;
-    if (b.dataset.entry != null) openEntry(+b.dataset.entry);
+    if (b.dataset.entry != null && b.dataset.card != null) showCard(+b.dataset.card, +b.dataset.entry);
+    else if (b.dataset.entry != null) openEntry(+b.dataset.entry);
     else showCard(+b.dataset.card, null);
     if (window.innerWidth <= 900) $("#detail").scrollIntoView({ behavior: "smooth" });
   });
@@ -396,7 +494,7 @@
     state.cardId = id;
     state.entry = entryIdx;
     document.querySelectorAll(".result").forEach((b) =>
-      b.classList.toggle("sel", entryIdx != null ? +b.dataset.entry === entryIdx : +b.dataset.card === id));
+      b.classList.toggle("sel", b.dataset.entry != null && b.dataset.card != null ? +b.dataset.entry === entryIdx && +b.dataset.card === id : entryIdx != null ? +b.dataset.entry === entryIdx : +b.dataset.card === id));
     const c = cards[id];
     const entry = entryIdx != null ? state.player.entries[entryIdx] : null;
     const player = entry ? state.player.name : "";
@@ -778,7 +876,7 @@
     const current = [...new Set(prods.filter((p) => !p.historic).map((p) => p.name.replace(/^\d{4}(-\d{2})? /, "")))];
     const past = prods.some((p) => p.historic) ? ` (plus past years back to ${Math.min(...prods.filter((p) => p.historic).map((p) => p.season.slice(0, 4)))})` : "";
     $("#dek").textContent = `Start typing a player. Pick them from the suggestions to see every card they have in ${listNames(current)}${past}, the odds of each parallel, and which box gives you the best shot.`;
-    search.placeholder = { baseball: "Player, set or parallel: “skenes”, “crow arm”, “chrome superfractor”", basketball: "Player or parallel: “flagg”, “wemby”, “gold refractor”",
+    search.placeholder = { baseball: "Player, set or parallel: “skenes 2026 chrome gold”, “crow arm bowman”", basketball: "Player, set or parallel: “doncic 2025 stadium club”, “flagg chrome gold”",
       football: "Player or parallel: “jeanty”, “cam ward”, “rookie auto”", soccer: "Player or parallel: “messi”, “denkey”, “superfractor”", hockey: "Player or parallel: “demidov”, “parekh”, “clear cut”", europe: "Player or parallel: “yamal”, “salah”, “superfractor”" }[id];
     renderSportNav(); renderTicker(); renderChips();
     fillProducts(); fillFormats(); renderRip();

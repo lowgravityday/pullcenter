@@ -10,6 +10,8 @@ SPEC = {
  "bow-26": ("2026 Bowman", "Bowman", [("chrome-prospects", "Chrome Prospects", ["Chrome Prospects"], False), ("prospect-auto", "Chrome Prospect Autographs", ["Chrome Prospects Autograph Variation"], True)]),
  "bc-26": ("2026 Bowman Chrome", "Bowman Chrome", [("base", "Base Chrome", ["Base Cards"], False), ("prospects", "Chrome Prospects", ["Bowman Chrome Prospects"], False), ("prospect-auto", "Chrome Prospect Autographs", ["Bowman Chrome Prospect Autographs"], True)]),
  "nfl-chrome-26": ("2026 Topps Chrome Football", "Chrome NFL", [("base", "Base Set", ["Base Cards", "Rookie"], False), ("ra", "Rookie Autographs", ["Rookie Variation Autographs"], True)]),
+ "sc-nba-26": ("2025-26 Topps Stadium Club Basketball", "Stadium Club", [("base", "Base Set", ["Base Cards"], False), ("auto", "Base Autographs", ["Base Cards I Autograph Variation", "Base Cards II Autograph Variation"], True)]),
+ "sc-nfl-26": ("2026 Topps Stadium Club Football", "Stadium Club", [("base", "Base Set", ["Base Cards", "Rookie"], False), ("auto", "Base Autographs", ["Base Cards Autographs", "Rookie Autographs"], True)]),
  "ud1-27": ("2026-27 Upper Deck Series 1 Hockey", "UD Series 1", [("base", "Base Set", ["Base Set"], False), ("yg", "Young Guns", ["Base Set - Young Guns"], False)]),
 }
 def norm(s): return re.sub(r"\s+", " ", s.lower().replace("refractor", "").replace("parallel", "")).strip()
@@ -68,6 +70,37 @@ for pid, (name, short, subs) in SPEC.items():
         sub = {"id": sid, "name": sname, "checklist": len(rows), "parallels": pars}
         if auto: sub["auto"] = True
         subsets.append(sub)
+    taken = {n for _, _, sn, _ in subs for n in sn}
+    cnt = collections.Counter(c[0] for c in d["cards"])
+    for i, sn in enumerate(d["sets"]):
+        ty = d["types"][next(c[4] for c in d["cards"] if c[0] == i)] if cnt[i] else ""
+        if sn in taken or cnt[i] < 10 or not re.search(r"variation", sn, re.I) or ty == "Autograph" or re.search(r"autograph|relic|patch", sn, re.I): continue
+        subs.append((None, sn, [sn], False))
+        vid = "var-" + re.sub(r"[^a-z0-9]+", "-", sn.lower()).strip("-")
+        rows = [[c[1], re.sub(r"\s+", " ", c[2]).strip(), 1 if c[5] else 0] for c in d["cards"] if c[0] == i]
+        rows = list({(r[0], r[1]): r for r in rows}.values())
+        pars = [{"name": "Base"}]
+        lad = d["ladder"].get(sn) or []
+        rr0 = (rr.get(sn) or {})
+        def r1(k):
+            v = rr0.get(k)
+            if not v: return {}
+            o = {}
+            for (f, bpc), x in zip(ff, v):
+                if f and x and bpc:
+                    y = bpc * f["packs"] / x; o[f["id"]] = round(y, 2) if y < 10 else round(y)
+            return o
+        o = r1(sn.lower()) or r1("base")
+        if o: pars[0]["odds"] = o
+        for row in lad:
+            pn = re.sub(r"^" + re.escape(sn) + r"\s+", "", row[0].strip(), flags=re.I)
+            if not pn or "#" in pn or pn.lower() in ("base", sn.lower()) or any(q["name"] == pn for q in pars): continue
+            q = {"name": pn, **({"run": run_of(row[1])} if run_of(row[1]) else {})}
+            o = r1(row[0].strip().lower())
+            if o: q["odds"] = o
+            pars.append(q)
+        checklists[f"{pid}/{vid}"] = rows
+        subsets.append({"id": vid, "name": sn, "checklist": len(rows), "variation": True, "parallels": pars})
     used = {k for s in subsets for p in s["parallels"] for k in p.get("odds", {})}
     prod = {"id": pid, "sport": m["sport"], "year": m["year"], "season": m["season"], "name": name, "short": short,
             "release": re.search(r"Release Date: ([A-Za-z]+ \d+, \d{4})", open(f"{D}/{pid}.txt").read()).group(1) if re.search(r"Release Date: ([A-Za-z]+ \d+, \d{4})", open(f"{D}/{pid}.txt").read()) else m["season"],

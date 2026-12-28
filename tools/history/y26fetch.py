@@ -11,7 +11,8 @@ SETS = [("ts1-26","baseball",2026,"2026","2026-topps-series-1-baseball"),("ts2-2
  ("tcu-26","baseball",2026,"2026","2026-topps-chrome-update-series-baseball"),("bow-26","baseball",2026,"2026","2026-bowman-baseball"),
  ("bc-26","baseball",2026,"2026","2026-bowman-chrome-baseball"),("bd-26","baseball",2026,"2026","2026-bowman-draft-baseball"),
  ("nfl-chrome-26","football",2026,"2026","2026-topps-chrome-football"),("nba-chrome-27","basketball",2027,"2026-27","2026-27-topps-chrome-basketball"),
- ("ud1-27","hockey",2027,"2026-27","2026-27-upper-deck-series-1-hockey")]
+ ("ud1-27","hockey",2027,"2026-27","2026-27-upper-deck-series-1-hockey"),
+ ("sc-nba-26","basketball",2026,"2025-26","2025-26-topps-stadium-club-basketball"),("sc-nfl-26","football",2026,"2026","2026-topps-stadium-club-football"),("sc-mlb-26","baseball",2026,"2026","2026-topps-stadium-club-baseball")]
 import html as H
 for pid, sport, year, season, slug in SETS:
     out = f"{D}/{pid}.json"
